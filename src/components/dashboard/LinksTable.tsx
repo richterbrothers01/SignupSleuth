@@ -3,13 +3,11 @@
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
+import { shortUrlFor } from "@/lib/short-link";
 import { CHANNELS, type Channel, type LinkRecord, type SignupRecord } from "@/lib/types";
 import CopyButton from "./CopyButton";
 
-export function shortUrlFor(code: string): string {
-  if (typeof window === "undefined") return `/r/${code}`;
-  return `${window.location.origin}/r/${code}`;
-}
+export { shortUrlFor } from "@/lib/short-link";
 
 export function channelBadgeClass(channel: Channel): string {
   switch (channel) {

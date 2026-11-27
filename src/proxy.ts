@@ -5,22 +5,29 @@ import {
   type NextRequest,
 } from "next/server";
 
-// Only the dashboard is protected. Everything else stays public exactly as
+// The app pages are protected. Everything else stays public exactly as
 // the site already expects: /, /login, /signup, /r/[code], /terms,
 // /privacy, and /api/*.
-const isProtectedRoute = createRouteMatcher(["/dashboard(.*)"]);
+const isProtectedRoute = createRouteMatcher([
+  "/dashboard(.*)",
+  "/analytics(.*)",
+  "/settings(.*)",
+  "/subscribe(.*)",
+  "/donate(.*)",
+]);
 
 const clerk = clerkMiddleware(async (auth, req) => {
   const { userId } = await auth();
   // Signed-in users go straight to the app: the landing page is only for
-  // visitors without an account. The ?unknown=1 case is exempt so a
-  // signed-in user who clicks a broken short link still sees the "that
-  // link does not exist" notice on the landing page instead of silently
-  // landing on the dashboard.
+  // visitors without an account. Two exemptions show the landing page
+  // anyway: ?unknown=1 (a broken short link, so the "that link does not
+  // exist" notice shows) and ?home=1 (the dashboard's Home link, which
+  // takes the user back to the landing page on purpose).
   if (
     userId &&
     req.nextUrl.pathname === "/" &&
-    req.nextUrl.searchParams.get("unknown") !== "1"
+    req.nextUrl.searchParams.get("unknown") !== "1" &&
+    req.nextUrl.searchParams.get("home") !== "1"
   ) {
     return NextResponse.redirect(new URL("/dashboard", req.url));
   }

@@ -1,17 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getStore, isDemoMode } from "@/lib/store";
+import { checkDestination } from "@/lib/url-check";
+import { SHORT_LINK_HOST } from "@/lib/short-link";
 import {
   FREE_LINK_LIMIT,
   isValidChannel,
   isValidDestination,
   type Channel,
 } from "@/lib/types";
-
-function appUrl(request: NextRequest): string {
-  const configured = process.env.NEXT_PUBLIC_APP_URL;
-  if (configured) return configured.replace(/\/$/, "");
-  return new URL("/", request.url).origin;
-}
 
 export async function GET() {
   try {
@@ -143,14 +139,25 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Verify the destination is a real, reachable web page before the
+    // link is created. A dead or non-page URL is refused with a plain
+    // reason, and no link is stored.
+    const check = await checkDestination(destination as string);
+    if (!check.ok) {
+      return NextResponse.json({ error: check.error }, { status: 400 });
+    }
+
     const link = await store.createLink({
       destination: (destination as string).trim(),
       name: typeof name === "string" ? name.trim() : undefined,
       channel: channelValue,
     });
 
-    const url = `${appUrl(request)}/r/${link.code}`;
-    return NextResponse.json({ code: link.code, url, link }, { status: 201 });
+    const url = `${SHORT_LINK_HOST}/r/${link.code}`;
+    return NextResponse.json(
+      { code: link.code, url, link, pageTitle: check.title ?? null },
+      { status: 201 }
+    );
   } catch (err) {
     return NextResponse.json(
       {

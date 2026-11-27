@@ -348,3 +348,77 @@ html[data-theme="light"] .auth-art .text-primary {
 html[data-theme="light"] .auth-art .text-white {
   color: #ffffff;
 }
+
+/* ---------- Light theme: dashboard surfaces (28 Nov 2026 rebuild) ----------
+   The dashboard's hardcoded dark surfaces had no light override, so its
+   stat cards and menus stayed black while their text flipped dark. The
+   audit covered every dashboard component (SignupBars, SourcesBars,
+   RecentSignupsFeed, LinksTable, SettingsCard, OnboardingCard,
+   DashboardUserChip, CreateLinkCard, SignupsSection) plus the new
+   sidebar, analytics, settings, topbar, command palette and profile
+   dropdown. Dark surfaces become light grey; pale accent text becomes a
+   darker shade that reads on white. */
+
+html[data-theme="light"] .bg-\[\#171717\] {
+  background-color: #e5e5e5;
+}
+
+html[data-theme="light"] .fill-\[\#171717\] {
+  fill: #e5e5e5;
+}
+
+html[data-theme="light"] .bg-white\/25 {
+  background-color: rgba(0, 0, 0, 0.25);
+}
+
+html[data-theme="light"] .bg-white\/30 {
+  background-color: rgba(0, 0, 0, 0.3);
+}
+
+html[data-theme="light"] .text-white\/25 {
+  color: rgba(16, 16, 16, 0.3);
+}
+
+html[data-theme="light"] .stroke-white\/30 {
+  stroke: rgba(16, 16, 16, 0.3);
+}
+
+html[data-theme="light"] .border-white\/25 {
+  border-color: rgba(0, 0, 0, 0.25);
+}
+
+html[data-theme="light"] .text-violet-300 {
+  color: #6b21a8;
+}
+
+html[data-theme="light"] .text-sky-300 {
+  color: #075985;
+}
+
+html[data-theme="light"] .text-emerald-300 {
+  color: #065f46;
+}
+
+html[data-theme="light"] .text-amber-300 {
+  color: #92400e;
+}
+
+html[data-theme="light"] .text-amber-200 {
+  color: #92400e;
+}
+
+html[data-theme="light"] .text-amber-200\/70 {
+  color: rgba(146, 64, 14, 0.75);
+}
+
+html[data-theme="light"] .text-red-300 {
+  color: #b91c1c;
+}
+
+html[data-theme="light"] .text-red-200 {
+  color: #991b1b;
+}
+
+html[data-theme="light"] .hover\:text-red-200:hover {
+  color: #991b1b;
+}

@@ -6,6 +6,13 @@ import { cn } from "@/lib/utils";
 import { CHANNELS, FREE_LINK_LIMIT, type Channel, type LinkRecord } from "@/lib/types";
 import CopyButton from "./CopyButton";
 
+interface CreatedLink {
+  url: string;
+  code: string;
+  name: string;
+  pageTitle: string | null;
+}
+
 export default function CreateLinkCard({
   linksUsed,
   onCreated,
@@ -17,7 +24,7 @@ export default function CreateLinkCard({
   const [name, setName] = useState("");
   const [channel, setChannel] = useState<Channel>("Instagram");
   const [error, setError] = useState("");
-  const [created, setCreated] = useState<{ url: string; name: string } | null>(null);
+  const [created, setCreated] = useState<CreatedLink | null>(null);
   const [busy, setBusy] = useState(false);
 
   const atLimit = linksUsed >= FREE_LINK_LIMIT;
@@ -50,7 +57,12 @@ export default function CreateLinkCard({
         );
         return;
       }
-      setCreated({ url: data.url as string, name: (data.link?.name as string) || name.trim() || "Untitled link" });
+      setCreated({
+        url: data.url as string,
+        code: data.code as string,
+        name: (data.link?.name as string) || name.trim() || "Untitled link",
+        pageTitle: typeof data?.pageTitle === "string" ? data.pageTitle : null,
+      });
       onCreated(data.link as LinkRecord, data.url as string);
       setDestination("");
       setName("");
@@ -63,6 +75,7 @@ export default function CreateLinkCard({
 
   return (
     <motion.section
+      id="create-link"
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25, ease: "easeOut" }}
@@ -74,7 +87,8 @@ export default function CreateLinkCard({
           <h2 className="text-lg font-bold tracking-tight">Create a link</h2>
           <p className="mt-1 text-xs leading-relaxed text-white/50">
             One link per post. Share it, and every signup through it is traced
-            back to that post.
+            back to that post. The page is checked first, so a dead or fake
+            address never becomes a link.
           </p>
         </div>
         <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 font-mono text-[11px] font-bold text-white/70">
@@ -145,17 +159,34 @@ export default function CreateLinkCard({
         )}
 
         {created && (
-          <div className="rounded-lg border border-primary/40 bg-primary/10 px-4 py-3">
-            <p className="text-xs font-bold text-primary">
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25, ease: "easeOut" }}
+            className="rounded-xl border border-primary/40 bg-primary/10 px-4 py-4"
+          >
+            <p className="text-sm font-bold text-primary">
               Link created for {created.name}
             </p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <span className="min-w-0 flex-1 break-all font-mono text-xs text-white">
+            {created.pageTitle && (
+              <p className="mt-1 text-xs leading-relaxed text-white/60">
+                Verified: {created.pageTitle}
+              </p>
+            )}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="min-w-0 flex-1 break-all font-mono text-sm font-bold text-white">
                 {created.url}
               </span>
               <CopyButton text={created.url} />
             </div>
-          </div>
+            <p className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-white/50">
+              Short code
+              <span className="rounded-md border border-primary/40 bg-[#101010] px-2 py-1 font-mono text-xs font-bold tracking-wide text-primary">
+                {created.code}
+              </span>
+              <span>on signupsleuth.vercel.app</span>
+            </p>
+          </motion.div>
         )}
 
         <button
@@ -164,7 +195,7 @@ export default function CreateLinkCard({
           className="mt-1 rounded-lg bg-primary px-6 py-3.5 font-mono text-xs font-bold tracking-widest text-[#101010] uppercase transition-all duration-200 hover:bg-primary/90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
         >
           {busy
-            ? "Creating..."
+            ? "Checking the page..."
             : atLimit
               ? "Free limit reached"
               : "Create short link"}

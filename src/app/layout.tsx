@@ -24,8 +24,9 @@ export const metadata: Metadata = {
 };
 
 // Runs before first paint: reads the saved theme so the page never flashes
-// the wrong theme. Dark is the default when nothing is saved.
-const themeScript = `(function(){try{var t=localStorage.getItem('signupsleuth-theme');if(t!=='light'&&t!=='dark')t='dark';document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();`;
+// the wrong theme. Dark is the default when nothing is saved. "system"
+// follows the device's prefers-color-scheme.
+const themeScript = `(function(){try{var t=localStorage.getItem('signupsleuth-theme');if(t!=='light'&&t!=='dark'&&t!=='system')t='dark';var e=t==='system'?(window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):t;document.documentElement.setAttribute('data-theme',e);}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();`;
 
 // Clerk is only mounted when the publishable key is set. Without it the
 // site still renders, and the auth pages say so plainly instead of

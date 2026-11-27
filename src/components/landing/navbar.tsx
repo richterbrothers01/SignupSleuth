@@ -3,10 +3,15 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { GithubIcon, NewTwitterIcon, Menu01Icon, Cancel01Icon } from "hugeicons-react";
+import { SignOutButton, useAuth } from "@clerk/nextjs";
 import { cn } from "@/lib/utils";
 import LogoMark from "./logo";
 import ThemeToggle from "@/components/theme-toggle";
 import AnnouncementBar from "./announcement-bar";
+import GitHubStarsButton from "@/components/GitHubStarsButton";
+import ProfileDropdown from "@/components/ProfileDropdown";
+import CommandPalette from "@/components/command/CommandPalette";
+import { isClerkConfigured } from "@/lib/clerk";
 
 const NAV_LINKS = [
   { label: "Features", href: "#features" },
@@ -14,6 +19,111 @@ const NAV_LINKS = [
   { label: "Dashboard", href: "#dashboard" },
   { label: "Pricing", href: "#pricing" },
 ];
+
+const REPO_URL = "https://github.com/richterbrothers01/signupsleuth";
+
+function SignedOutControls() {
+  return (
+    <>
+      <GitHubStarsButton />
+      <Link
+        href="/login"
+        className="flex items-center h-10 border border-white/10 px-6 font-mono font-bold tracking-widest uppercase text-xs text-white/80 hover:bg-white/5 hover:text-white transition-colors active:scale-[0.96]"
+      >
+        Log in
+      </Link>
+      <Link
+        href="/signup"
+        className="flex items-center h-10 bg-primary text-background font-mono font-bold tracking-widest uppercase px-6 text-xs hover:bg-primary/90 transition-colors active:scale-[0.96]"
+      >
+        Sign up free
+      </Link>
+    </>
+  );
+}
+
+/** Signed-in controls for the navbar. Only rendered when Clerk is
+ *  configured, so the hooks below always run inside a ClerkProvider. */
+function SignedInControls() {
+  const { isSignedIn, isLoaded } = useAuth();
+  if (!isLoaded || !isSignedIn) return <SignedOutControls />;
+  return (
+    <>
+      {/* Hidden trigger: the palette opens with Ctrl+K or from the profile
+          menu on the landing page. */}
+      <CommandPalette showTrigger={false} />
+      <GitHubStarsButton />
+      <Link
+        href="/dashboard"
+        className="flex items-center h-10 bg-primary text-background font-mono font-bold tracking-widest uppercase px-6 text-xs hover:bg-primary/90 transition-colors active:scale-[0.96]"
+      >
+        Go to dashboard
+      </Link>
+      <ProfileDropdown />
+    </>
+  );
+}
+
+/** Mobile menu buttons when sign-in is not connected. */
+function MobileSignedOut() {
+  return (
+    <>
+      <Link
+        href="/login"
+        className="w-full text-center border border-white/10 font-mono font-bold tracking-widest uppercase px-4 py-4 text-xs hover:bg-white/5 transition-colors"
+      >
+        Log in
+      </Link>
+      <Link
+        href="/signup"
+        className="w-full text-center bg-primary text-background font-mono font-bold tracking-widest uppercase px-4 py-4 text-xs hover:bg-primary/90 transition-colors active:scale-[0.96]"
+      >
+        Sign up free
+      </Link>
+    </>
+  );
+}
+
+/** Mobile menu auth buttons. Only rendered when Clerk is configured. */
+function MobileAuth() {
+  const { isSignedIn, isLoaded } = useAuth();
+  if (!isLoaded || !isSignedIn) {
+    return (
+      <>
+        <Link
+          href="/login"
+          className="w-full text-center border border-white/10 font-mono font-bold tracking-widest uppercase px-4 py-4 text-xs hover:bg-white/5 transition-colors"
+        >
+          Log in
+        </Link>
+        <Link
+          href="/signup"
+          className="w-full text-center bg-primary text-background font-mono font-bold tracking-widest uppercase px-4 py-4 text-xs hover:bg-primary/90 transition-colors active:scale-[0.96]"
+        >
+          Sign up free
+        </Link>
+      </>
+    );
+  }
+  return (
+    <>
+      <Link
+        href="/dashboard"
+        className="w-full text-center bg-primary text-background font-mono font-bold tracking-widest uppercase px-4 py-4 text-xs hover:bg-primary/90 transition-colors active:scale-[0.96]"
+      >
+        Go to dashboard
+      </Link>
+      <SignOutButton redirectUrl="/">
+        <button
+          type="button"
+          className="w-full text-center border border-white/10 font-mono font-bold tracking-widest uppercase px-4 py-4 text-xs hover:bg-white/5 transition-colors"
+        >
+          Sign out
+        </button>
+      </SignOutButton>
+    </>
+  );
+}
 
 export default function Navbar() {
   const [scrolled, setScrolled] = useState(false);
@@ -67,38 +177,16 @@ export default function Navbar() {
         {/* Right side */}
         <div className="hidden md:flex items-center gap-4">
           <ThemeToggle />
-          <div className="flex items-center gap-2">
-            <a
-              href="https://github.com/richterbrothers01"
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center justify-center h-10 w-10 border border-white/10 bg-transparent text-white/50 hover:text-white hover:bg-white/5 transition-colors"
-              aria-label="GitHub"
-            >
-              <GithubIcon className="w-4 h-4" />
-            </a>
-            <a
-              href="https://x.com/xforgegit"
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center justify-center h-10 w-10 border border-white/10 bg-transparent text-white/50 hover:text-white hover:bg-white/5 transition-colors"
-              aria-label="X"
-            >
-              <NewTwitterIcon className="w-4 h-4" />
-            </a>
-          </div>
-          <Link
-            href="/login"
-            className="flex items-center h-10 border border-white/10 px-6 font-mono font-bold tracking-widest uppercase text-xs text-white/80 hover:bg-white/5 hover:text-white transition-colors active:scale-[0.96]"
+          <a
+            href="https://x.com/xforgegit"
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center justify-center h-10 w-10 border border-white/10 bg-transparent text-white/50 hover:text-white hover:bg-white/5 transition-colors"
+            aria-label="X"
           >
-            Log in
-          </Link>
-          <Link
-            href="/signup"
-            className="flex items-center h-10 bg-primary text-background font-mono font-bold tracking-widest uppercase px-6 text-xs hover:bg-primary/90 transition-colors active:scale-[0.96]"
-          >
-            Sign up free
-          </Link>
+            <NewTwitterIcon className="w-4 h-4" />
+          </a>
+          {isClerkConfigured ? <SignedInControls /> : <SignedOutControls />}
         </div>
 
         {/* Mobile Toggle */}
@@ -131,27 +219,21 @@ export default function Navbar() {
               {link.label}
             </a>
           ))}
-          <Link
-            href="/login"
-            className="w-full text-center border border-white/10 font-mono font-bold tracking-widest uppercase px-4 py-4 text-xs hover:bg-white/5 transition-colors"
-          >
-            Log in
-          </Link>
-          <Link
-            href="/signup"
-            className="w-full text-center bg-primary text-background font-mono font-bold tracking-widest uppercase px-4 py-4 text-xs hover:bg-primary/90 transition-colors active:scale-[0.96]"
-          >
-            Sign up free
-          </Link>
+          {isClerkConfigured ? <MobileAuth /> : <MobileSignedOut />}
           <div className="flex items-center justify-center gap-8 p-4 border-t border-border/50 mt-2">
             <a
-              href="https://github.com/richterbrothers01"
+              href={REPO_URL}
+              target="_blank"
+              rel="noreferrer"
               className="text-muted-foreground hover:text-foreground"
+              aria-label="SignupSleuth on GitHub"
             >
               <GithubIcon className="w-6 h-6" />
             </a>
             <a
               href="https://x.com/xforgegit"
+              target="_blank"
+              rel="noreferrer"
               className="text-muted-foreground hover:text-foreground"
             >
               <NewTwitterIcon className="w-6 h-6" />

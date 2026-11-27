@@ -73,15 +73,31 @@ export interface Store {
   listSignups(): Promise<SignupRecord[]>;
 }
 
-const BASE62 =
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+/**
+ * Short codes are legible on purpose: `{word}-{4 digits}`, all lowercase,
+ * e.g. `brave-4821`. People read them out loud and trust them in a bio or
+ * a caption, unlike a random jumble of letters and numbers. The words are
+ * short, positive, and easy to spell; nothing confusing, nothing rude.
+ *
+ * Old codes (e.g. `S6NfzB`) keep working: lookups are by exact code
+ * string, so existing rows need no migration.
+ */
+const CODE_WORDS = [
+  "brave", "bright", "swift", "lucky", "solar", "mango", "river",
+  "comet", "velvet", "amber", "copper", "silver", "golden", "happy",
+  "clever", "rapid", "cosmic", "delta", "ember", "frost", "harbor",
+  "ivory", "jade", "lunar", "marble", "noble", "onyx", "pearl",
+  "quartz", "ruby", "sage", "topaz", "vivid", "willow", "zenith",
+  "atlas", "beacon", "drift", "eagle", "falcon", "garden", "island",
+  "jungle", "meadow", "nebula", "ocean", "quill", "rocket", "summit",
+  "tide", "valley", "wonder", "blossom", "canyon", "flame", "glacier",
+  "honey", "iris",
+];
 
-function randomCode(length = 6): string {
-  let out = "";
-  for (let i = 0; i < length; i++) {
-    out += BASE62[Math.floor(Math.random() * BASE62.length)];
-  }
-  return out;
+function randomCode(): string {
+  const word = CODE_WORDS[Math.floor(Math.random() * CODE_WORDS.length)];
+  const digits = Math.floor(1000 + Math.random() * 9000);
+  return `${word}-${digits}`;
 }
 
 function randomId(): string {
