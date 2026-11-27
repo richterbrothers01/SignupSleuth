@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth, useSignIn } from "@clerk/nextjs";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ViewIcon, ViewOffIcon } from "@hugeicons/core-free-icons";
@@ -470,8 +470,13 @@ function NotConfigured() {
   );
 }
 
-export default function LoginPage() {
+function LoginPageContent() {
   const configured = isClerkConfigured;
+  // The proxy adds ?signin=required when it sends a signed-out visitor
+  // here from a protected page. On a direct visit there is no flag, so
+  // the notice stays hidden and the page just says sign in.
+  const searchParams = useSearchParams();
+  const redirected = searchParams.get("signin") === "required";
   const title = (
     <>
       Welcome
@@ -480,12 +485,37 @@ export default function LoginPage() {
     </>
   );
   const sub = configured
-    ? "You need to be signed in to access your dashboard."
+    ? redirected
+      ? "You need to be signed in to access your dashboard."
+      : "Sign in to your account."
     : "Sign-in is not connected yet.";
 
   return (
     <AuthShell title={title} sub={sub}>
       {configured ? <LoginForm /> : <NotConfigured />}
     </AuthShell>
+  );
+}
+
+export default function LoginPage() {
+  const title = (
+    <>
+      Welcome
+      <br />
+      back
+    </>
+  );
+  // useSearchParams needs a Suspense boundary; the fallback shows the
+  // shell with the plain sign-in line until the param is read.
+  return (
+    <Suspense
+      fallback={
+        <AuthShell title={title} sub="Sign in to your account.">
+          {null}
+        </AuthShell>
+      }
+    >
+      <LoginPageContent />
+    </Suspense>
   );
 }

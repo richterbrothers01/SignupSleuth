@@ -44,11 +44,14 @@ function useMosaicUrl(): string | null {
 const mosaicFallback =
   "linear-gradient(135deg, #0a0f0a 0%, #12211a 45%, #1d3a24 75%, #87b027 130%)";
 
+// Entrance kept fast on purpose: no start delay and a spring that
+// settles in about 300ms, so the form is visible on first paint instead
+// of sitting blank while the page hydrates.
 export const authContainerVariants: Variants = {
   hidden: { opacity: 0 },
   visible: {
     opacity: 1,
-    transition: { staggerChildren: 0.1, delayChildren: 0.1 },
+    transition: { staggerChildren: 0.05, delayChildren: 0 },
   },
 };
 
@@ -57,7 +60,7 @@ export const authItemVariants: Variants = {
   visible: {
     opacity: 1,
     y: 0,
-    transition: { type: "spring", stiffness: 300, damping: 24 },
+    transition: { type: "spring", stiffness: 500, damping: 32 },
   },
 };
 
@@ -164,10 +167,12 @@ export default function AuthShell({
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-[#101010] font-sans text-white antialiased lg:flex-row">
-      {/* Slim mosaic top strip on small phones (art panel is desktop only) */}
+      {/* Slim mosaic top strip on small phones (art panel is desktop only).
+          auth-art marks surfaces that stay dark in both themes, so their
+          lime and white text is not flipped by the light theme. */}
       <Link
         href="/"
-        className="relative flex h-14 shrink-0 items-center gap-3 overflow-hidden px-4 lg:hidden"
+        className="auth-art relative flex h-14 shrink-0 items-center gap-3 overflow-hidden px-4 lg:hidden"
         style={{
           backgroundImage: mosaicUrl
             ? `url(${mosaicUrl})`
@@ -186,8 +191,10 @@ export default function AuthShell({
         </span>
       </Link>
 
-      {/* Left art panel */}
-      <div className="relative hidden w-full flex-col p-4 lg:flex lg:min-h-screen lg:w-1/2">
+      {/* Left art panel. auth-art marks it as a surface that stays dark in
+          both themes, so its lime and white text is not flipped by the
+          light theme. */}
+      <div className="auth-art relative hidden w-full flex-col p-4 lg:flex lg:min-h-screen lg:w-1/2">
         <div
           className="relative h-full w-full overflow-hidden rounded-[24px] bg-neutral-900 shadow-xl"
           style={mosaicUrl ? undefined : { background: mosaicFallback }}

@@ -17,8 +17,10 @@ const clerk = clerkMiddleware(async (auth, req) => {
       // Send signed-out visitors to the app's own login page. Do NOT use
       // auth.protect() here: it redirects to the sign-in URL configured in
       // the Clerk dashboard (the hosted accounts.dev sign-in), which
-      // bypasses our custom Auth12 /login page.
-      return NextResponse.redirect(new URL("/login", req.url));
+      // bypasses our custom Auth12 /login page. The ?signin=required flag
+      // marks a redirect from a protected page, so /login shows its
+      // "you need to be signed in" notice only then, not on a direct visit.
+      return NextResponse.redirect(new URL("/login?signin=required", req.url));
     }
   }
 });

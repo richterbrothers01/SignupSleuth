@@ -100,13 +100,16 @@ export default function Hero() {
     return () => clearInterval(interval);
   }, []);
 
+  // Entrance kept fast on purpose: every entrance animation is 300ms or
+  // less with no start delay, so the headline is visible on first paint
+  // instead of sitting blank while the page hydrates.
   const containerVariants: Variants = {
     hidden: { opacity: 0 },
     visible: {
       opacity: 1,
       transition: {
-        staggerChildren: 0.12,
-        delayChildren: 0.15,
+        staggerChildren: 0.05,
+        delayChildren: 0,
       },
     },
   };
@@ -116,7 +119,7 @@ export default function Hero() {
     visible: {
       opacity: 1,
       y: 0,
-      transition: { duration: 0.9, ease: [0.16, 1, 0.3, 1] },
+      transition: { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
     },
   };
 
@@ -125,7 +128,7 @@ export default function Hero() {
     visible: {
       opacity: 1,
       scale: 1,
-      transition: { duration: 1.4, ease: [0.16, 1, 0.3, 1], delay: 0.3 },
+      transition: { duration: 0.3, ease: [0.16, 1, 0.3, 1], delay: 0 },
     },
   };
 
@@ -289,8 +292,8 @@ export default function Hero() {
                 hidden: {},
                 visible: {
                   transition: {
-                    staggerChildren: 0.1,
-                    delayChildren: 0.3,
+                    staggerChildren: 0.05,
+                    delayChildren: 0,
                   },
                 },
               }}
@@ -305,7 +308,7 @@ export default function Hero() {
                         opacity: 1,
                         y: 0,
                         filter: "blur(0px)",
-                        transition: { duration: 0.5, ease: [0.16, 1, 0.3, 1] },
+                        transition: { duration: 0.25, ease: [0.16, 1, 0.3, 1] },
                       },
                     }}
                     className="border border-white/5 bg-white/2 px-4 py-2 text-xs font-bold tracking-wider text-white/60 uppercase"
@@ -323,7 +326,7 @@ export default function Hero() {
           className="relative mx-auto mt-24 w-full max-w-4xl"
           initial={{ opacity: 0, y: 32, filter: "blur(4px)" }}
           animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-          transition={{ duration: 0.9, delay: 0.8, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ duration: 0.3, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
         >
           <DashboardMockup />
 
