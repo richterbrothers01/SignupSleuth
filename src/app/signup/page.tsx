@@ -42,9 +42,35 @@ function SignupForm() {
   const [finishMode, setFinishMode] = useState(false);
   const finishHandled = useRef(false);
 
+  // True while this form is on screen. A sign-up that finishes after the
+  // user already left (for example pressed Back) must not yank them to the
+  // dashboard afterwards.
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+
   useEffect(() => {
     if (isSignedIn) router.replace("/dashboard");
   }, [isSignedIn, router]);
+
+  // If the user leaves mid-sign-up (for example presses Back from Google)
+  // and comes back, the browser restores this page from its cache with the
+  // button still stuck on "Creating account...". Reset the form so it can
+  // be submitted again straight away.
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        setBusy(false);
+        setError("");
+        setNote("");
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   // Handle the return from Google/Apple: finish a completed sign-up, or
   // show the username step when Clerk still needs it. A fresh visit has no
@@ -73,6 +99,7 @@ function SignupForm() {
 
   /** Activate the finished sign-up and go to the dashboard. */
   const finalizeAndGo = async () => {
+    if (!aliveRef.current) return false;
     const { error: finError } = await signUp.finalize({
       navigate: async ({ decorateUrl }) => {
         router.push(decorateUrl("/dashboard"));

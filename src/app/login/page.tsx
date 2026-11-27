@@ -50,9 +50,34 @@ function LoginForm() {
 
   const finalizeHandled = useRef(false);
 
+  // True while this form is on screen. A sign-in that finishes after the
+  // user already left (for example pressed Back) must not yank them to the
+  // dashboard afterwards.
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+
   useEffect(() => {
     if (isSignedIn) router.replace("/dashboard");
   }, [isSignedIn, router]);
+
+  // If the user leaves mid-sign-in (for example presses Back from Google)
+  // and comes back, the browser restores this page from its cache with the
+  // button still stuck on "Signing in...". Reset the form so it can be
+  // submitted again straight away.
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        setBusy(false);
+        setError("");
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   // Handle the return from Google/Apple: if the sign-in finished on
   // Clerk's side, activate the session and go to the dashboard instead of
@@ -77,6 +102,7 @@ function LoginForm() {
 
   /** Activate the finished sign-in and go to the dashboard. */
   const finalizeAndGo = async () => {
+    if (!aliveRef.current) return false;
     const { error: finError } = await signIn.finalize({
       navigate: async ({ decorateUrl }) => {
         router.push(decorateUrl("/dashboard"));
