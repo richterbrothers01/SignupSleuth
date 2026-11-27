@@ -343,7 +343,7 @@ export function Card2() {
   }, []);
 
   return (
-    <div className="w-full h-full flex flex-col gap-3.5 justify-between">
+    <div className="w-full h-full flex flex-col gap-3 justify-between">
       {/* Stats row with a 0.5rem slide offset margin to prevent slide-up overflow clipping */}
       <div className="flex gap-4 pt-[0.625rem] pr-[0.625rem] pb-0.5 pl-0.5">
         {[
@@ -353,7 +353,7 @@ export function Card2() {
           const isActive = i === activeIdx || hoveredIdx === i;
 
           return (
-            <div key={i} className="flex-1 h-[76px] relative select-none">
+            <div key={i} className="flex-1 h-[68px] relative select-none">
               {/* Background Hatched Scale Card */}
               <div
                 className="absolute inset-0 rounded-xl border border-border/40 dark:border-border/20 bg-muted/5 text-border/30 dark:text-border/20"
@@ -432,7 +432,7 @@ export function Card2() {
       </div>
 
       {/* Bar chart — signups per day */}
-      <div className="flex-1 flex items-end gap-2.5 px-0.5 min-h-[90px]">
+      <div className="flex-1 flex items-end gap-2.5 px-0.5 min-h-[80px]">
         {bars.map((h, i) => (
           <div
             key={i}
@@ -515,8 +515,10 @@ export function Card3() {
     return rel;
   };
 
-  // Fixed y positions: tighter stack, not linear steps
-  const Y: Record<string, number> = { "-2": -68, "-1": -38, "0": 0, "1": 38, "2": 68 };
+  // Fixed y positions: only the active row and its two neighbours are
+  // shown. Rows are ~50px tall, so the old ±38px spacing made neighbours
+  // overlap the active row, and the ±68px rows were cut by the card edge.
+  const Y: Record<string, number> = { "-1": -54, "0": 0, "1": 54 };
 
   return (
     <div className="w-full h-full relative flex items-center justify-center overflow-hidden">
@@ -525,7 +527,7 @@ export function Card3() {
         const si = STATUS_ICONS[l.status];
         const abs = Math.abs(slot);
         const isActive = slot === 0;
-        const isVisible = abs <= 2;
+        const isVisible = abs <= 1;
 
         const yOffset = Y[String(slot)] ?? (slot < 0 ? -120 : 120);
         const scale = isActive ? 1 : abs === 1 ? 0.93 : 0.87;
@@ -836,35 +838,35 @@ const CARDS = [
     description: "Watch a signup travel from the post that brought it, link by link, in real time.",
     visual: <Card1 />,
     colSpan: "lg:col-span-1",
-    height: "h-[260px]",
+    height: "h-[300px]",
   },
   {
     title: "Signup Monitor",
     description: "Signups and clicks per post, live, for this week.",
     visual: <Card2 />,
     colSpan: "lg:col-span-1",
-    height: "h-[260px]",
+    height: "h-[300px]",
   },
   {
     title: "Live Signup Feed",
     description: "Every signup as it lands, with the post it came from.",
     visual: <Card3 />,
     colSpan: "lg:col-span-1",
-    height: "h-[260px]",
+    height: "h-[300px]",
   },
   {
     title: "Sources",
     description: "Which channel and post each signup came from, plus the ones the field caught.",
     visual: <Card4 />,
     colSpan: "lg:col-span-2",
-    height: "h-[260px]",
+    height: "h-[300px]",
   },
   {
     title: "Top Posts",
     description: "Your best posts ranked by signups, not views.",
     visual: <Card5 />,
     colSpan: "lg:col-span-1",
-    height: "h-[260px]",
+    height: "h-[300px]",
   }
 ];
 

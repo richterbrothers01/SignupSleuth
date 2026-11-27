@@ -4,7 +4,7 @@ import { ArrowUpRight01Icon } from "hugeicons-react";
 import Container from "./container";
 import Heading from "./heading";
 import SubHeading from "./subheading";
-import PixelMosaic from "@/components/pixel-mosaic";
+import { loadB64Asset } from "@/lib/loadB64";
 import { motion, type Variants, AnimatePresence } from "motion/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -17,6 +17,30 @@ const TOP_POSTS = [
   { name: "Reddit thread", signups: 3, clicks: 47, width: "50%" },
   { name: "Short 7", signups: 2, clicks: 39, width: "33%" },
 ];
+
+/** The user's real mosaic image (same asset as the auth art panel),
+    decoded to a blob URL, or null while loading. */
+function useMosaicUrl(): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    let objectUrl: string | null = null;
+    loadB64Asset("/auth-mosaic.png.b64", "image/png")
+      .then((u) => {
+        if (!alive) return;
+        objectUrl = u;
+        setUrl(u);
+      })
+      .catch(() => {
+        // No texture strip until it loads; the hero still renders.
+      });
+    return () => {
+      alive = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, []);
+  return url;
+}
 
 function DashboardMockup() {
   return (
@@ -58,22 +82,23 @@ function DashboardMockup() {
         <div className="flex flex-col gap-3">
           {TOP_POSTS.map((post, i) => (
             <div key={post.name} className="flex items-center gap-3">
-              <span className="w-28 shrink-0 truncate font-mono text-xs text-white/70">
+              <span className="w-24 shrink-0 truncate font-mono text-xs text-white/70 md:w-28">
                 {post.name}
               </span>
               <div className="h-6 flex-1 bg-white/5">
                 <motion.div
-                  className="flex h-full items-center bg-primary/80 px-2"
+                  className="h-full bg-primary/80"
                   initial={{ width: 0 }}
                   whileInView={{ width: post.width }}
                   viewport={{ once: true }}
                   transition={{ duration: 1, delay: 0.4 + i * 0.15, ease: "easeOut" }}
-                >
-                  <span className="font-mono text-[10px] font-bold text-[#101010]">
-                    {post.signups} signups
-                  </span>
-                </motion.div>
+                />
               </div>
+              {/* Label lives outside the bar: narrow bars (33%/50%) could
+                  never fit "N signups" inside, so it wrapped or got cut. */}
+              <span className="w-[68px] shrink-0 font-mono text-[10px] font-bold whitespace-nowrap text-primary">
+                {post.signups} signups
+              </span>
               <span className="w-14 shrink-0 text-right font-mono text-[10px] text-white/40 tabular-nums">
                 {post.clicks} clicks
               </span>
@@ -91,6 +116,7 @@ function DashboardMockup() {
 }
 
 export default function Hero() {
+  const mosaicUrl = useMosaicUrl();
   const [wordIndex, setWordIndex] = useState(0);
 
   useEffect(() => {
@@ -137,13 +163,19 @@ export default function Hero() {
       {/* Background Dot Grid */}
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-size-[24px_24px]" />
 
-      {/* Pixel-mosaic texture, lime/teal/cream on dark, fading out below */}
-      <PixelMosaic
-        cols={36}
-        rows={5}
-        seed={11}
-        className="pointer-events-none absolute inset-x-0 top-0 opacity-30 [mask-image:linear-gradient(to_bottom,black,transparent)]"
-      />
+      {/* Mosaic texture: the user's real mosaic image, fading out below.
+          (The old code-drawn square grid is gone; it is what he rejected.) */}
+      {mosaicUrl && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[180px] opacity-30 [mask-image:linear-gradient(to_bottom,black,transparent)]"
+          style={{
+            backgroundImage: `url(${mosaicUrl})`,
+            backgroundSize: "cover",
+            backgroundPosition: "center",
+          }}
+        />
+      )}
 
       {/* Ambient Glow behind heading */}
       <motion.div
