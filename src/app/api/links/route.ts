@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { auth } from "@clerk/nextjs/server";
 import { getStore, isDemoMode } from "@/lib/store";
 import { checkDestination } from "@/lib/url-check";
 import { SHORT_LINK_HOST } from "@/lib/short-link";
@@ -9,10 +10,29 @@ import {
   type Channel,
 } from "@/lib/types";
 
+/**
+ * Every handler here requires a Clerk session. No session → 401, no
+ * data. The caller's userId scopes every store call, so one account can
+ * only ever see, create or delete its own links. (28 Nov 2026: these
+ * routes had no auth check at all, and listLinks returned every
+ * account's links to any caller.)
+ */
+async function requireUserId(): Promise<string | null> {
+  const { userId } = await auth();
+  return userId;
+}
+
 export async function GET() {
+  const userId = await requireUserId();
+  if (!userId) {
+    return NextResponse.json(
+      { error: "You need to be signed in." },
+      { status: 401 }
+    );
+  }
   try {
     const store = getStore();
-    const links = await store.listLinks();
+    const links = await store.listLinks(userId);
     return NextResponse.json({ links, demo: isDemoMode() });
   } catch (err) {
     // Return JSON, never an empty 500: the dashboard shows this message
@@ -25,6 +45,14 @@ export async function GET() {
 }
 
 export async function DELETE(request: NextRequest) {
+  const userId = await requireUserId();
+  if (!userId) {
+    return NextResponse.json(
+      { error: "You need to be signed in." },
+      { status: 401 }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -52,7 +80,7 @@ export async function DELETE(request: NextRequest) {
 
   try {
     const store = getStore();
-    const deleted = await store.deleteLink(code.trim());
+    const deleted = await store.deleteLink(code.trim(), userId);
     if (!deleted) {
       return NextResponse.json(
         { error: "No link exists with that code." },
@@ -69,6 +97,14 @@ export async function DELETE(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const userId = await requireUserId();
+  if (!userId) {
+    return NextResponse.json(
+      { error: "You need to be signed in." },
+      { status: 401 }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -129,7 +165,8 @@ export async function POST(request: NextRequest) {
 
   try {
     const store = getStore();
-    const existing = await store.listLinks();
+    // The free limit counts the CALLER's links only, not everyone's.
+    const existing = await store.listLinks(userId);
     if (existing.length >= FREE_LINK_LIMIT) {
       return NextResponse.json(
         {
@@ -147,11 +184,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: check.error }, { status: 400 });
     }
 
-    const link = await store.createLink({
-      destination: (destination as string).trim(),
-      name: typeof name === "string" ? name.trim() : undefined,
-      channel: channelValue,
-    });
+    const link = await store.createLink(
+      {
+        destination: (destination as string).trim(),
+        name: typeof name === "string" ? name.trim() : undefined,
+        channel: channelValue,
+      },
+      userId
+    );
 
     const url = `${SHORT_LINK_HOST}/r/${link.code}`;
     return NextResponse.json(

@@ -9,6 +9,17 @@
  *      between deploys. The dashboard labels it "Demo data" until Supabase
  *      is connected, so nobody mistakes it for real persistence.
  *
+ * Data isolation (28 Nov 2026): every link belongs to exactly one Clerk
+ * user (links.user_id). Every read, write and delete is scoped by that
+ * user id — a user can only ever see, count or delete their own links
+ * and signups. The API routes enforce this with Clerk server-side
+ * auth(); the store never trusts a caller that does not pass a user id.
+ * Signups and clicks carry no user id of their own: they are scoped by
+ * joining through the link codes owned by the user. A signup with
+ * link_code NULL (unknown source, no link to trace it to) is recorded
+ * but shown to NOBODY — it cannot be tied to any account, so listing
+ * it to any user would be a leak in the other direction.
+ *
  * SQL for the Supabase tables (run in the Supabase SQL editor):
  *
  *   create table if not exists links (
@@ -17,8 +28,11 @@
  *     destination text not null,
  *     name text not null default '',
  *     channel text not null default 'Other',
+ *     user_id text not null,
  *     created_at timestamptz not null default now()
  *   );
+ *   create index if not exists links_code_idx on links (code);
+ *   create index if not exists links_user_idx on links (user_id);
  *
  *   create table if not exists signups (
  *     id uuid primary key default gen_random_uuid(),
@@ -33,15 +47,26 @@
  *     created_at timestamptz not null default now()
  *   );
  *
- *   create index if not exists links_code_idx on links (code);
  *   create index if not exists signups_link_code_idx on signups (link_code);
  *   create index if not exists clicks_link_code_idx on clicks (link_code);
  *
+ *   -- Per-account settings (subdomain, signup pings). Keyed by Clerk
+ *   -- user id, so a new account always starts from the defaults and
+ *   -- never sees another account's settings. (28 Nov 2026: these used
+ *   -- to live in the browser's localStorage, which is per-browser, not
+ *   -- per-account — a new account in the same browser saw the old
+ *   -- account's settings.)
+ *   create table if not exists settings (
+ *     user_id text primary key,
+ *     subdomain text not null default '',
+ *     email_ping boolean not null default false,
+ *     slack_ping boolean not null default false,
+ *     updated_at timestamptz not null default now()
+ *   );
+ *   grant select, insert, update, delete on public.settings to service_role;
+ *
  * Clicks are stored as one row per click in `clicks` so the count is real
- * and auditable; signups are one row per signup in `signups`. A signup with
- * link_code NULL is an unknown signup: it came through the "where did you
- * hear about us" field with no traceable link, and it is shown as Unknown,
- * never hidden.
+ * and auditable; signups are one row per signup in `signups`.
  */
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -60,17 +85,35 @@ export interface CreateLinkInput {
   channel?: Channel;
 }
 
+/** Per-account settings: subdomain + signup pings. Defaults for a new account. */
+export interface UserSettings {
+  subdomain: string;
+  emailPing: boolean;
+  slackPing: boolean;
+}
+
+export const DEFAULT_SETTINGS: UserSettings = {
+  subdomain: "",
+  emailPing: false,
+  slackPing: false,
+};
+
 export interface Store {
-  createLink(input: CreateLinkInput): Promise<LinkRecord>;
-  listLinks(): Promise<LinkRecord[]>;
+  createLink(input: CreateLinkInput, userId: string): Promise<LinkRecord>;
+  listLinks(userId: string): Promise<LinkRecord[]>;
   getLinkByCode(code: string): Promise<LinkRecord | null>;
-  deleteLink(code: string): Promise<boolean>;
+  deleteLink(code: string, userId: string): Promise<boolean>;
   recordClick(code: string): Promise<void>;
   recordSignup(
     code: string | null,
     source: SignupSource
   ): Promise<SignupRecord>;
-  listSignups(): Promise<SignupRecord[]>;
+  listSignups(userId: string): Promise<SignupRecord[]>;
+  getUserSettings(userId: string): Promise<UserSettings>;
+  saveUserSettings(
+    userId: string,
+    settings: UserSettings
+  ): Promise<UserSettings>;
 }
 
 /**
@@ -144,6 +187,7 @@ type LinkRow = {
   destination: string;
   name: string;
   channel: string;
+  user_id: string;
   created_at: string;
 };
 
@@ -152,6 +196,13 @@ type SignupRow = {
   link_code: string | null;
   source: string;
   created_at: string;
+};
+
+type SettingsRow = {
+  user_id: string;
+  subdomain: string;
+  email_ping: boolean;
+  slack_ping: boolean;
 };
 
 function toLinkRecord(row: LinkRow, clicks: number): LinkRecord {
@@ -175,6 +226,15 @@ function toSignupRecord(row: SignupRow): SignupRecord {
   };
 }
 
+function toUserSettings(row: SettingsRow | null): UserSettings {
+  if (!row) return { ...DEFAULT_SETTINGS };
+  return {
+    subdomain: row.subdomain ?? "",
+    emailPing: row.email_ping ?? false,
+    slackPing: row.slack_ping ?? false,
+  };
+}
+
 async function clickCounts(
   client: SupabaseClient,
   codes: string[]
@@ -193,7 +253,7 @@ async function clickCounts(
 }
 
 const supabaseStore: Store = {
-  async createLink(input) {
+  async createLink(input, userId) {
     const client = getSupabase();
     if (!client) throw new Error("Supabase is not configured.");
     let code = randomCode();
@@ -213,6 +273,7 @@ const supabaseStore: Store = {
         destination: input.destination.trim(),
         name: (input.name ?? "").trim(),
         channel: input.channel ?? "Other",
+        user_id: userId,
       })
       .select()
       .single();
@@ -222,12 +283,13 @@ const supabaseStore: Store = {
     return toLinkRecord(data as LinkRow, 0);
   },
 
-  async listLinks() {
+  async listLinks(userId) {
     const client = getSupabase();
     if (!client) return [];
     const { data, error } = await client
       .from("links")
       .select("*")
+      .eq("user_id", userId)
       .order("created_at", { ascending: false });
     // Throw on error: silently returning [] makes the dashboard show an
     // empty list when the database is actually unreachable, which hides
@@ -255,9 +317,19 @@ const supabaseStore: Store = {
     return toLinkRecord(data as LinkRow, counts.get(code) ?? 0);
   },
 
-  async deleteLink(code) {
+  async deleteLink(code, userId) {
     const client = getSupabase();
     if (!client) return false;
+    // Ownership first: only delete when this exact user owns this exact
+    // code. A code owned by someone else returns false (the route
+    // answers 404), never revealing that the link exists.
+    const { data: owned } = await client
+      .from("links")
+      .select("id")
+      .eq("code", code)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (!owned) return false;
     // Delete the link's clicks and signups first, then the link itself,
     // so deleting a link removes its history with it (as the privacy
     // policy promises).
@@ -267,6 +339,7 @@ const supabaseStore: Store = {
       .from("links")
       .delete()
       .eq("code", code)
+      .eq("user_id", userId)
       .select("id");
     if (error) return false;
     return Array.isArray(data) && data.length > 0;
@@ -292,12 +365,26 @@ const supabaseStore: Store = {
     return toSignupRecord(data as SignupRow);
   },
 
-  async listSignups() {
+  async listSignups(userId) {
     const client = getSupabase();
     if (!client) return [];
+    // Scope through the links this user owns: fetch their codes first,
+    // then only signups carrying one of those codes. A signup with a
+    // NULL link_code belongs to no account, so it is never listed to
+    // anyone — `.in()` never matches NULL.
+    const { data: linkRows, error: linkError } = await client
+      .from("links")
+      .select("code")
+      .eq("user_id", userId);
+    if (linkError) throw new Error(linkError.message);
+    const codes = (linkRows as { code: string }[] | null ?? []).map(
+      (r) => r.code
+    );
+    if (codes.length === 0) return [];
     const { data, error } = await client
       .from("signups")
       .select("*")
+      .in("link_code", codes)
       .order("created_at", { ascending: false });
     // Throw on error: see listLinks above. A failed read must surface as
     // an error, never as a fake-empty list.
@@ -305,34 +392,73 @@ const supabaseStore: Store = {
     if (!data) return [];
     return (data as SignupRow[]).map(toSignupRecord);
   },
+
+  async getUserSettings(userId) {
+    const client = getSupabase();
+    if (!client) return { ...DEFAULT_SETTINGS };
+    const { data, error } = await client
+      .from("settings")
+      .select("*")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return toUserSettings(data as SettingsRow | null);
+  },
+
+  async saveUserSettings(userId, settings) {
+    const client = getSupabase();
+    if (!client) throw new Error("Supabase is not configured.");
+    const { data, error } = await client
+      .from("settings")
+      .upsert(
+        {
+          user_id: userId,
+          subdomain: settings.subdomain.trim().toLowerCase(),
+          email_ping: settings.emailPing,
+          slack_ping: settings.slackPing,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id" }
+      )
+      .select()
+      .single();
+    if (error || !data) {
+      throw new Error(error?.message ?? "Could not save settings.");
+    }
+    return toUserSettings(data as SettingsRow);
+  },
 };
 
 /* ------------------------------------------------------------------ */
 /* In-memory backend (DEV ONLY)                                        */
 /*                                                                     */
-/* Seeded once per server process with honest demo data: the same five */
-/* sample posts shown on the landing page, so the dashboard is useful  */
-/* before Supabase is connected. Every demo row is labelled demo in    */
-/* the UI. Creating a link, visiting /r/<code>, and watching the click */
-/* count rise all work against this store.                             */
+/* Seeded once per user with honest demo data: the same five sample    */
+/* posts shown on the landing page, so the dashboard is useful before  */
+/* Supabase is connected. Every demo row is labelled demo in the UI.   */
+/* Each user gets their OWN copy of the demo data, seeded on first     */
+/* access, so dev behaviour matches production isolation: one user     */
+/* creating or deleting a link never touches another user's data.      */
+/* Unknown (NULL-code) signups are recorded in a shared bucket that    */
+/* listSignups never returns, mirroring the Supabase backend.          */
 /* ------------------------------------------------------------------ */
 
-interface MemoryState {
+interface MemoryUserState {
   links: LinkRecord[];
   signups: SignupRecord[];
+  settings: UserSettings;
   seeded: boolean;
 }
 
-const memory: MemoryState = { links: [], signups: [], seeded: false };
+const memoryUsers = new Map<string, MemoryUserState>();
+const memoryUnknownSignups: SignupRecord[] = [];
 
-function seedMemory(): void {
-  if (memory.seeded) return;
-  memory.seeded = true;
-  const demo = (code: string): string => code;
+function seedMemoryUser(state: MemoryUserState): void {
+  if (state.seeded) return;
+  state.seeded = true;
   const links: LinkRecord[] = [
     {
       id: randomId(),
-      code: demo("reel14"),
+      code: "reel14",
       destination: "https://example.com/signup",
       name: "Reel 14",
       channel: "Instagram",
@@ -341,7 +467,7 @@ function seedMemory(): void {
     },
     {
       id: randomId(),
-      code: demo("post22"),
+      code: "post22",
       destination: "https://example.com/signup",
       name: "Post 22",
       channel: "X",
@@ -350,7 +476,7 @@ function seedMemory(): void {
     },
     {
       id: randomId(),
-      code: demo("reddit"),
+      code: "reddit",
       destination: "https://example.com/signup",
       name: "Reddit thread",
       channel: "Reddit",
@@ -359,7 +485,7 @@ function seedMemory(): void {
     },
     {
       id: randomId(),
-      code: demo("short7"),
+      code: "short7",
       destination: "https://example.com/signup",
       name: "Short 7",
       channel: "YouTube",
@@ -367,7 +493,7 @@ function seedMemory(): void {
       created_at: minutesAgo(60 * 40),
     },
   ];
-  memory.links = links;
+  state.links = links;
   const signups: SignupRecord[] = [];
   const addSignups = (
     code: string | null,
@@ -389,15 +515,37 @@ function seedMemory(): void {
   addSignups("reddit", "link", 2, 90);
   addSignups("reddit", "field", 1, 130);
   addSignups("short7", "link", 2, 160);
-  addSignups(null, "field", 3, 200);
-  memory.signups = signups;
+  state.signups = signups;
+}
+
+function getMemoryUser(userId: string): MemoryUserState {
+  let state = memoryUsers.get(userId);
+  if (!state) {
+    state = {
+      links: [],
+      signups: [],
+      settings: { ...DEFAULT_SETTINGS },
+      seeded: false,
+    };
+    memoryUsers.set(userId, state);
+  }
+  seedMemoryUser(state);
+  return state;
+}
+
+function findMemoryLink(code: string): { userId: string; link: LinkRecord } | null {
+  for (const [userId, state] of memoryUsers) {
+    const link = state.links.find((l) => l.code === code);
+    if (link) return { userId, link };
+  }
+  return null;
 }
 
 const memoryStore: Store = {
-  async createLink(input) {
-    seedMemory();
+  async createLink(input, userId) {
+    const state = getMemoryUser(userId);
     let code = randomCode();
-    while (memory.links.some((l) => l.code === code)) {
+    while (findMemoryLink(code)) {
       code = randomCode();
     }
     const link: LinkRecord = {
@@ -409,54 +557,69 @@ const memoryStore: Store = {
       clicks: 0,
       created_at: new Date().toISOString(),
     };
-    memory.links.unshift(link);
+    state.links.unshift(link);
     return link;
   },
 
-  async listLinks() {
-    seedMemory();
-    return [...memory.links].sort((a, b) =>
+  async listLinks(userId) {
+    const state = getMemoryUser(userId);
+    return [...state.links].sort((a, b) =>
       b.created_at.localeCompare(a.created_at)
     );
   },
 
   async getLinkByCode(code) {
-    seedMemory();
-    return memory.links.find((l) => l.code === code) ?? null;
+    return findMemoryLink(code)?.link ?? null;
   },
 
-  async deleteLink(code) {
-    seedMemory();
-    const index = memory.links.findIndex((l) => l.code === code);
+  async deleteLink(code, userId) {
+    const state = getMemoryUser(userId);
+    const index = state.links.findIndex((l) => l.code === code);
     if (index === -1) return false;
-    memory.links.splice(index, 1);
-    memory.signups = memory.signups.filter((s) => s.link_code !== code);
+    state.links.splice(index, 1);
+    state.signups = state.signups.filter((s) => s.link_code !== code);
     return true;
   },
 
   async recordClick(code) {
-    seedMemory();
-    const link = memory.links.find((l) => l.code === code);
-    if (link) link.clicks += 1;
+    const found = findMemoryLink(code);
+    if (found) found.link.clicks += 1;
   },
 
   async recordSignup(code, source) {
-    seedMemory();
     const record: SignupRecord = {
       id: randomId(),
       link_code: code,
       source,
       created_at: new Date().toISOString(),
     };
-    memory.signups.unshift(record);
+    if (code === null) {
+      // Unknown signup: recorded, never listed to anyone.
+      memoryUnknownSignups.unshift(record);
+      return record;
+    }
+    const found = findMemoryLink(code);
+    if (found) {
+      getMemoryUser(found.userId).signups.unshift(record);
+    }
     return record;
   },
 
-  async listSignups() {
-    seedMemory();
-    return [...memory.signups].sort((a, b) =>
+  async listSignups(userId) {
+    const state = getMemoryUser(userId);
+    return [...state.signups].sort((a, b) =>
       b.created_at.localeCompare(a.created_at)
     );
+  },
+
+  async getUserSettings(userId) {
+    return { ...getMemoryUser(userId).settings };
+  },
+
+  async saveUserSettings(userId, settings) {
+    const state = getMemoryUser(userId);
+    state.settings = { ...settings, subdomain: settings.subdomain.trim().toLowerCase() };
+    return { ...state.settings };
   },
 };
 

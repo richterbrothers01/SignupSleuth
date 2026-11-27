@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { auth } from "@clerk/nextjs/server";
 import { getStore, isDemoMode } from "@/lib/store";
 import type { SignupSource } from "@/lib/types";
 
@@ -26,10 +27,23 @@ export async function OPTIONS() {
   return cors(new NextResponse(null, { status: 204 }));
 }
 
+/**
+ * Reading signups requires a Clerk session. No session → 401, no data.
+ * The list is scoped to the caller's own links (see store.listSignups).
+ * POST stays public: the snippet on other people's sites calls it with
+ * no session, and it only records a signup against an existing code.
+ */
 export async function GET() {
+  const { userId } = await auth();
+  if (!userId) {
+    return NextResponse.json(
+      { error: "You need to be signed in." },
+      { status: 401 }
+    );
+  }
   try {
     const store = getStore();
-    const signups = await store.listSignups();
+    const signups = await store.listSignups(userId);
     return NextResponse.json({ signups, demo: isDemoMode() });
   } catch (err) {
     return NextResponse.json(

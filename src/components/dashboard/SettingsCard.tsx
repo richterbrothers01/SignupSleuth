@@ -4,18 +4,28 @@ import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
-const SUBDOMAIN_KEY = "ss_subdomain";
-const EMAIL_PING_KEY = "ss_ping_email";
-const SLACK_PING_KEY = "ss_ping_slack";
+/**
+ * Per-account settings (custom subdomain, signup pings), stored
+ * server-side in the `settings` table keyed by Clerk user id and read
+ * through /api/settings. A new account sees the defaults — empty
+ * subdomain, both pings off — never another account's values.
+ *
+ * (28 Nov 2026: these values used to live in the browser's
+ * localStorage, which is per-browser, not per-account — a new account
+ * in the same browser saw the old account's settings. That was half of
+ * the data-leak bug.)
+ */
 
 function Toggle({
   checked,
   onChange,
   label,
+  disabled,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   label: string;
+  disabled?: boolean;
 }) {
   return (
     <button
@@ -23,9 +33,10 @@ function Toggle({
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        "relative h-6 w-11 shrink-0 rounded-full border transition-colors duration-200",
+        "relative h-6 w-11 shrink-0 rounded-full border transition-colors duration-200 disabled:opacity-40",
         checked ? "border-primary bg-primary" : "border-white/20 bg-white/10"
       )}
     >
@@ -44,35 +55,70 @@ export default function SettingsCard() {
   const [subdomainSaved, setSubdomainSaved] = useState(false);
   const [emailPing, setEmailPing] = useState(false);
   const [slackPing, setSlackPing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [saveError, setSaveError] = useState("");
 
   useEffect(() => {
-    try {
-      setSubdomain(window.localStorage.getItem(SUBDOMAIN_KEY) ?? "");
-      setEmailPing(window.localStorage.getItem(EMAIL_PING_KEY) === "1");
-      setSlackPing(window.localStorage.getItem(SLACK_PING_KEY) === "1");
-    } catch {
-      // localStorage unavailable, settings just last this visit.
-    }
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/settings");
+        if (!res.ok) throw new Error("Could not load settings.");
+        const data = (await res.json()) as {
+          settings?: {
+            subdomain?: string;
+            emailPing?: boolean;
+            slackPing?: boolean;
+          };
+        };
+        if (!alive) return;
+        setSubdomain(data.settings?.subdomain ?? "");
+        setEmailPing(data.settings?.emailPing ?? false);
+        setSlackPing(data.settings?.slackPing ?? false);
+      } catch {
+        if (alive) setLoadError("Settings could not be loaded. They will show the defaults.");
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
   }, []);
 
-  const saveSubdomain = () => {
+  const saveSettings = async (next: {
+    subdomain?: string;
+    emailPing?: boolean;
+    slackPing?: boolean;
+  }) => {
+    setSaveError("");
     try {
-      window.localStorage.setItem(SUBDOMAIN_KEY, subdomain.trim());
-    } catch {
-      // Ignore storage failures, the value still shows as saved below.
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(next),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Could not save settings.");
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : "Could not save settings."
+      );
     }
-    setSubdomainSaved(true);
-    window.setTimeout(() => setSubdomainSaved(false), 2500);
   };
 
-  const setPing = (key: string, value: boolean) => {
-    try {
-      window.localStorage.setItem(key, value ? "1" : "0");
-    } catch {
-      // Ignore storage failures.
-    }
-    if (key === EMAIL_PING_KEY) setEmailPing(value);
+  const saveSubdomain = () => {
+    void saveSettings({ subdomain: subdomain.trim() }).then(() => {
+      setSubdomainSaved(true);
+      window.setTimeout(() => setSubdomainSaved(false), 2500);
+    });
+  };
+
+  const setPing = (key: "emailPing" | "slackPing", value: boolean) => {
+    if (key === "emailPing") setEmailPing(value);
     else setSlackPing(value);
+    void saveSettings({ [key]: value });
   };
 
   return (
@@ -87,6 +133,12 @@ export default function SettingsCard() {
       <p className="mt-1 text-xs leading-relaxed text-white/50">
         Your links, your domain, your pings.
       </p>
+
+      {loadError && (
+        <p className="mt-3 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs leading-relaxed text-red-300">
+          {loadError}
+        </p>
+      )}
 
       <div className="mt-5">
         <label className="flex flex-col gap-1.5">
@@ -104,7 +156,8 @@ export default function SettingsCard() {
                 onChange={(e) => setSubdomain(e.target.value)}
                 placeholder="go"
                 autoComplete="off"
-                className="w-full min-w-0 bg-transparent px-4 py-3 text-sm text-white placeholder:text-white/30 focus:outline-none"
+                disabled={loading}
+                className="w-full min-w-0 bg-transparent px-4 py-3 text-sm text-white placeholder:text-white/30 focus:outline-none disabled:opacity-40"
               />
               <span className="shrink-0 pr-4 font-mono text-xs text-white/40">
                 .signupsleuth.com
@@ -113,7 +166,8 @@ export default function SettingsCard() {
             <button
               type="button"
               onClick={saveSubdomain}
-              className="shrink-0 rounded-lg border border-white/10 bg-white/5 px-5 py-3 font-mono text-xs font-bold tracking-widest text-white uppercase transition-all duration-200 hover:border-primary/50 hover:text-primary active:scale-[0.98]"
+              disabled={loading}
+              className="shrink-0 rounded-lg border border-white/10 bg-white/5 px-5 py-3 font-mono text-xs font-bold tracking-widest text-white uppercase transition-all duration-200 hover:border-primary/50 hover:text-primary active:scale-[0.98] disabled:opacity-40"
             >
               {subdomainSaved ? "Saved" : "Save"}
             </button>
@@ -137,8 +191,9 @@ export default function SettingsCard() {
           </div>
           <Toggle
             checked={emailPing}
-            onChange={(v) => setPing(EMAIL_PING_KEY, v)}
+            onChange={(v) => setPing("emailPing", v)}
             label="Ping per signup by email"
+            disabled={loading}
           />
         </div>
         <div className="flex items-start justify-between gap-4">
@@ -151,11 +206,18 @@ export default function SettingsCard() {
           </div>
           <Toggle
             checked={slackPing}
-            onChange={(v) => setPing(SLACK_PING_KEY, v)}
+            onChange={(v) => setPing("slackPing", v)}
             label="Ping per signup in Slack"
+            disabled={loading}
           />
         </div>
       </div>
+
+      {saveError && (
+        <p className="mt-4 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs leading-relaxed text-red-300">
+          {saveError}
+        </p>
+      )}
     </motion.section>
   );
 }
