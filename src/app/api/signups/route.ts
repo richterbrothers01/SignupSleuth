@@ -2,6 +2,30 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getStore, isDemoMode } from "@/lib/store";
 import type { SignupSource } from "@/lib/types";
 
+// The public snippet (public/snippet.js) POSTs here from ANY site's signup
+// page, so this route must answer cross-origin requests. Without these
+// headers the browser would block the snippet's fetch and no signup could
+// ever be reported from another origin. No credentials are sent, so a
+// wildcard origin is safe here: the endpoint only records an anonymous
+// signup against a public short code.
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+};
+
+function cors(res: NextResponse): NextResponse {
+  for (const [key, value] of Object.entries(CORS_HEADERS)) {
+    res.headers.set(key, value);
+  }
+  return res;
+}
+
+/** Preflight for the snippet's cross-origin POST. */
+export async function OPTIONS() {
+  return cors(new NextResponse(null, { status: 204 }));
+}
+
 export async function GET() {
   try {
     const store = getStore();
@@ -23,16 +47,20 @@ export async function POST(request: NextRequest) {
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json(
-      { error: "Request body must be valid JSON." },
-      { status: 400 }
+    return cors(
+      NextResponse.json(
+        { error: "Request body must be valid JSON." },
+        { status: 400 }
+      )
     );
   }
 
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json(
-      { error: "Request body must be an object." },
-      { status: 400 }
+    return cors(
+      NextResponse.json(
+        { error: "Request body must be an object." },
+        { status: 400 }
+      )
     );
   }
 
@@ -46,9 +74,11 @@ export async function POST(request: NextRequest) {
       const store = getStore();
       const link = await store.getLinkByCode(code.trim());
       if (!link) {
-        return NextResponse.json(
-          { error: "No link exists with that code." },
-          { status: 400 }
+        return cors(
+          NextResponse.json(
+            { error: "No link exists with that code." },
+            { status: 400 }
+          )
         );
       }
       linkCode = link.code;
@@ -56,14 +86,16 @@ export async function POST(request: NextRequest) {
 
     const store = getStore();
     const signup = await store.recordSignup(linkCode, sourceValue);
-    return NextResponse.json({ signup }, { status: 201 });
+    return cors(NextResponse.json({ signup }, { status: 201 }));
   } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : "Could not record signup.",
-      },
-      { status: 500 }
+    return cors(
+      NextResponse.json(
+        {
+          error:
+            err instanceof Error ? err.message : "Could not record signup.",
+        },
+        { status: 500 }
+      )
     );
   }
 }

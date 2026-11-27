@@ -7,6 +7,7 @@ import DashboardShell from "@/components/dashboard/DashboardShell";
 import OnboardingCard from "@/components/dashboard/OnboardingCard";
 import CreateLinkCard from "@/components/dashboard/CreateLinkCard";
 import LinksTable from "@/components/dashboard/LinksTable";
+import ConnectSiteCard from "@/components/dashboard/ConnectSiteCard";
 import SignupsSection from "@/components/dashboard/SignupsSection";
 import DashboardUserChip from "@/components/dashboard/DashboardUserChip";
 import { isClerkConfigured } from "@/lib/clerk";
@@ -162,6 +163,7 @@ export default function DashboardPage() {
         <OnboardingCard progress={progress} />
         <CreateLinkCard linksUsed={links.length} onCreated={handleCreated} />
         <LinksTable links={links} signups={signups} onDeleted={refresh} />
+        <ConnectSiteCard />
         <SignupsSection links={links} signups={signups} />
       </div>
 
