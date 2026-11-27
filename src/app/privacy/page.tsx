@@ -3,6 +3,12 @@ import Link from "next/link";
 import { auth } from "@clerk/nextjs/server";
 import DashboardLegalPage from "@/components/dashboard/DashboardLegalPage";
 
+// The page reads the visitor's auth state (Clerk auth()) to decide
+// between the app shell and the public layout, so it cannot be
+// statically prerendered. Without this, `next build` fails at the
+// prerender step ("uncached or runtime data during prerendering").
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Privacy Policy | SignupSleuth",
   description:
