@@ -6,11 +6,11 @@
  * cannot import these from the client field component, because a "use
  * client" module's named exports are not available on the server.
  *
- * Rules: letters, numbers and underscores only, 2 to 64 characters.
+ * Rules: letters, numbers and underscores only, 3 to 64 characters.
  */
 
 /** Full username validation. */
-export const USERNAME_RE = /^[A-Za-z0-9_]{2,64}$/;
+export const USERNAME_RE = /^[A-Za-z0-9_]{3,64}$/;
 
 /** Matches every character that is NOT allowed in a username. */
 export const USERNAME_ALLOWED_RE = /[^A-Za-z0-9_]/g;

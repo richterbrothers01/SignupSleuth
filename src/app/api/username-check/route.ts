@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         error:
-          "Username can only use letters, numbers and underscores, 2 to 64 characters.",
+          "Username can only use letters, numbers and underscores, 3 to 64 characters.",
       },
       { status: 400 }
     );
