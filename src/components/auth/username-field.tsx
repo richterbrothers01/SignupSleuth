@@ -109,7 +109,8 @@ export default function UsernameField({
         className={inputClassName}
       />
       <p className="text-[12px] text-white/40">
-        Letters, numbers and underscores only, no spaces.
+        Letters, numbers and underscores only, at least 3 characters, no
+        spaces.
       </p>
       {status === "checking" && (
         <p className="text-[12px] text-white/50">Checking…</p>

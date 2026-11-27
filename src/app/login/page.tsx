@@ -54,6 +54,24 @@ function LoginForm() {
   const [newPassword, setNewPassword] = useState("");
   const [resetNote, setResetNote] = useState("");
 
+  // Horizontal shake for the reset form, fired when the user types a
+  // letter into the OTP boxes. Web Animations API: re-fires per letter
+  // without re-rendering or losing focus.
+  const resetFormRef = useRef<HTMLFormElement>(null);
+  const shakeResetForm = () => {
+    resetFormRef.current?.animate(
+      [
+        { transform: "translateX(0)" },
+        { transform: "translateX(-10px)" },
+        { transform: "translateX(10px)" },
+        { transform: "translateX(-6px)" },
+        { transform: "translateX(6px)" },
+        { transform: "translateX(0)" },
+      ],
+      { duration: 400, easing: "ease-in-out" }
+    );
+  };
+
   const finalizeHandled = useRef(false);
 
   // True while this form is on screen. A sign-in that finishes after the
@@ -235,7 +253,14 @@ function LoginForm() {
           code: resetCode.trim(),
         });
       if (verifyError) {
-        setError(clerkErrorMessage(verifyError));
+        const message = clerkErrorMessage(verifyError);
+        if (/too many requests/i.test(message)) {
+          setError(
+            "Too many tries. Wait a minute, then ask for a fresh code."
+          );
+        } else {
+          setError(message);
+        }
         return;
       }
       const { error: submitError } =
@@ -289,6 +314,7 @@ function LoginForm() {
     return (
       <>
         <form
+          ref={resetFormRef}
           onSubmit={resetSent ? resetPassword : sendResetCode}
           className="flex flex-col gap-5"
         >
@@ -319,6 +345,7 @@ function LoginForm() {
                     length={6}
                     value={resetCode}
                     onChange={setResetCode}
+                    onInvalidInput={shakeResetForm}
                     disabled={busy || !isLoaded}
                     autoFocus
                   />

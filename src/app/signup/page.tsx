@@ -58,6 +58,24 @@ function SignupForm() {
   const [finishMode, setFinishMode] = useState(false);
   const finishHandled = useRef(false);
 
+  // Horizontal shake for the verification form, fired when the user types
+  // a letter into the OTP boxes. Uses the Web Animations API so it can
+  // re-fire on every letter without re-rendering or losing focus.
+  const verifyFormRef = useRef<HTMLFormElement>(null);
+  const shakeVerifyForm = () => {
+    verifyFormRef.current?.animate(
+      [
+        { transform: "translateX(0)" },
+        { transform: "translateX(-10px)" },
+        { transform: "translateX(10px)" },
+        { transform: "translateX(-6px)" },
+        { transform: "translateX(6px)" },
+        { transform: "translateX(0)" },
+      ],
+      { duration: 400, easing: "ease-in-out" }
+    );
+  };
+
   // True while this form is on screen. A sign-up that finishes after the
   // user already left (for example pressed Back) must not yank them to the
   // dashboard afterwards.
@@ -211,7 +229,17 @@ function SignupForm() {
           code: codeToVerify.trim(),
         });
       if (verifyError) {
-        setError(clerkErrorMessage(verifyError));
+        const message = clerkErrorMessage(verifyError);
+        // Clerk rate-limits verification tries. Say plainly that the user
+        // must wait, instead of showing the same "too many requests" line
+        // while they keep hammering the button.
+        if (/too many requests/i.test(message)) {
+          setError(
+            "Too many tries. Wait a minute, then tap Resend code for a fresh one."
+          );
+        } else {
+          setError(message);
+        }
         return;
       }
       if (signUp.status === "complete") {
@@ -351,7 +379,7 @@ function SignupForm() {
   if (needsVerification) {
     return (
       <>
-        <form onSubmit={verify} className="flex flex-col gap-5">
+        <form ref={verifyFormRef} onSubmit={verify} className="flex flex-col gap-5">
           <AuthItem>
             <div className="flex flex-col items-center gap-3">
               <span className={labelClassName}>Enter OTP</span>
@@ -360,6 +388,7 @@ function SignupForm() {
                 value={code}
                 onChange={setCode}
                 onComplete={(full) => void verifyWithCode(full)}
+                onInvalidInput={shakeVerifyForm}
                 disabled={busy || !isLoaded}
                 autoFocus
               />

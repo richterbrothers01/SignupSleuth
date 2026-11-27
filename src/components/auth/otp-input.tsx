@@ -28,6 +28,8 @@ interface OtpInputProps {
   value: string;
   onChange: (code: string) => void;
   onComplete?: (code: string) => void;
+  /** Fired when the user tries to type a letter (or other non-digit). */
+  onInvalidInput?: () => void;
   disabled?: boolean;
   autoFocus?: boolean;
 }
@@ -37,6 +39,7 @@ export default function OtpInput({
   value,
   onChange,
   onComplete,
+  onInvalidInput,
   disabled = false,
   autoFocus = false,
 }: OtpInputProps) {
@@ -56,6 +59,14 @@ export default function OtpInput({
   const prevValueRef = useRef<string>(value);
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
   const completeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Guards the auto-verify: onComplete must fire once per completed code,
+  // never again just because the parent re-rendered. (A new function
+  // identity for onComplete on every render used to re-arm the timer and
+  // re-verify the same code in a loop, which also kept the inputs disabled
+  // and made Backspace look broken.)
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+  const lastCompletedRef = useRef<string>("");
 
   const focusSlot = (i: number) => {
     const clamped = Math.max(0, Math.min(length - 1, i));
@@ -127,16 +138,26 @@ export default function OtpInput({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, length]);
 
-  // Fire onComplete once the code is full, after the last roll lands.
+  // Fire onComplete once per completed code, after the last roll lands.
+  // The guard below is what stops the same code from being verified over
+  // and over on re-renders: once it has fired for a code, it will not fire
+  // again until the code itself changes.
   useEffect(() => {
     if (completeTimer.current) clearTimeout(completeTimer.current);
-    if (value.length === length && /^\d+$/.test(value) && onComplete) {
-      completeTimer.current = setTimeout(() => onComplete(value), 500);
+    if (value.length === length && /^\d+$/.test(value)) {
+      if (lastCompletedRef.current === value) return;
+      completeTimer.current = setTimeout(() => {
+        lastCompletedRef.current = value;
+        onCompleteRef.current?.(value);
+      }, 500);
+    } else {
+      // Code no longer complete: allow a fresh auto-verify when it is.
+      lastCompletedRef.current = "";
     }
     return () => {
       if (completeTimer.current) clearTimeout(completeTimer.current);
     };
-  }, [value, length, onComplete]);
+  }, [value, length]);
 
   const setDigit = (i: number, digit: string) => {
     const digits = value.split("");
@@ -149,6 +170,9 @@ export default function OtpInput({
   };
 
   const handleChange = (i: number, raw: string) => {
+    // A letter reaching the input (paste, autocomplete) is rejected with
+    // a shake, never silently swallowed.
+    if (/[a-zA-Z]/.test(raw)) onInvalidInput?.();
     const cleaned = raw.replace(/\D/g, "");
     if (cleaned.length === 0) {
       // The user selected and deleted the digit.
@@ -164,6 +188,13 @@ export default function OtpInput({
     i: number,
     e: React.KeyboardEvent<HTMLInputElement>
   ) => {
+    // Letters are not digits: block them and shake, instead of ignoring
+    // the keypress and leaving the user wondering why nothing happened.
+    if (/^[a-zA-Z]$/.test(e.key)) {
+      e.preventDefault();
+      onInvalidInput?.();
+      return;
+    }
     if (e.key === "Backspace") {
       e.preventDefault();
       if (value[i]) {
@@ -189,8 +220,9 @@ export default function OtpInput({
     e: React.ClipboardEvent<HTMLInputElement>
   ) => {
     e.preventDefault();
-    const digits = e.clipboardData
-      .getData("text")
+    const pasted = e.clipboardData.getData("text");
+    if (/[a-zA-Z]/.test(pasted)) onInvalidInput?.();
+    const digits = pasted
       .replace(/\D/g, "")
       .slice(0, length - i)
       .split("");
