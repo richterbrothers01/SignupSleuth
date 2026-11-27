@@ -165,6 +165,20 @@ html[data-theme="light"] .bg-black\/80 {
   background-color: rgba(255, 255, 255, 0.92);
 }
 
+/* Plain .bg-black and .bg-neutral-950 have no opacity modifier, so none
+   of the overrides above cover them. They are the dashboard mockup
+   (template-bento) and the stat cards (stats): both stayed black in light
+   mode while their text flips dark, so everything on them went invisible.
+   In light mode they become light grey instead, so the dark text on them
+   reads. Dark mode is untouched. */
+html[data-theme="light"] .bg-black {
+  background-color: #e5e5e5;
+}
+
+html[data-theme="light"] .bg-neutral-950 {
+  background-color: #e5e5e5;
+}
+
 html[data-theme="light"] .bg-white\/2 {
   background-color: rgba(0, 0, 0, 0.02);
 }
