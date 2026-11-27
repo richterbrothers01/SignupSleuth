@@ -11,8 +11,20 @@ import {
 const isProtectedRoute = createRouteMatcher(["/dashboard(.*)"]);
 
 const clerk = clerkMiddleware(async (auth, req) => {
+  const { userId } = await auth();
+  // Signed-in users go straight to the app: the landing page is only for
+  // visitors without an account. The ?unknown=1 case is exempt so a
+  // signed-in user who clicks a broken short link still sees the "that
+  // link does not exist" notice on the landing page instead of silently
+  // landing on the dashboard.
+  if (
+    userId &&
+    req.nextUrl.pathname === "/" &&
+    req.nextUrl.searchParams.get("unknown") !== "1"
+  ) {
+    return NextResponse.redirect(new URL("/dashboard", req.url));
+  }
   if (isProtectedRoute(req)) {
-    const { userId } = await auth();
     if (!userId) {
       // Send signed-out visitors to the app's own login page. Do NOT use
       // auth.protect() here: it redirects to the sign-in URL configured in
