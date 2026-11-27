@@ -213,7 +213,11 @@ const supabaseStore: Store = {
       .from("links")
       .select("*")
       .order("created_at", { ascending: false });
-    if (error || !data) return [];
+    // Throw on error: silently returning [] makes the dashboard show an
+    // empty list when the database is actually unreachable, which hides
+    // the real problem (this masked a missing table permission).
+    if (error) throw new Error(error.message);
+    if (!data) return [];
     const rows = data as LinkRow[];
     const counts = await clickCounts(
       client,
@@ -279,7 +283,10 @@ const supabaseStore: Store = {
       .from("signups")
       .select("*")
       .order("created_at", { ascending: false });
-    if (error || !data) return [];
+    // Throw on error: see listLinks above. A failed read must surface as
+    // an error, never as a fake-empty list.
+    if (error) throw new Error(error.message);
+    if (!data) return [];
     return (data as SignupRow[]).map(toSignupRecord);
   },
 };

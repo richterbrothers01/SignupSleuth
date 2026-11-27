@@ -14,9 +14,18 @@ function appUrl(request: NextRequest): string {
 }
 
 export async function GET() {
-  const store = getStore();
-  const links = await store.listLinks();
-  return NextResponse.json({ links, demo: isDemoMode() });
+  try {
+    const store = getStore();
+    const links = await store.listLinks();
+    return NextResponse.json({ links, demo: isDemoMode() });
+  } catch (err) {
+    // Return JSON, never an empty 500: the dashboard shows this message
+    // instead of pretending the list is empty.
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Could not load links." },
+      { status: 500 }
+    );
+  }
 }
 
 export async function DELETE(request: NextRequest) {
@@ -45,15 +54,22 @@ export async function DELETE(request: NextRequest) {
     );
   }
 
-  const store = getStore();
-  const deleted = await store.deleteLink(code.trim());
-  if (!deleted) {
+  try {
+    const store = getStore();
+    const deleted = await store.deleteLink(code.trim());
+    if (!deleted) {
+      return NextResponse.json(
+        { error: "No link exists with that code." },
+        { status: 404 }
+      );
+    }
+    return NextResponse.json({ deleted: true, code: code.trim() });
+  } catch (err) {
     return NextResponse.json(
-      { error: "No link exists with that code." },
-      { status: 404 }
+      { error: err instanceof Error ? err.message : "Could not delete link." },
+      { status: 500 }
     );
   }
-  return NextResponse.json({ deleted: true, code: code.trim() });
 }
 
 export async function POST(request: NextRequest) {
@@ -115,23 +131,33 @@ export async function POST(request: NextRequest) {
     channelValue = channel;
   }
 
-  const store = getStore();
-  const existing = await store.listLinks();
-  if (existing.length >= FREE_LINK_LIMIT) {
+  try {
+    const store = getStore();
+    const existing = await store.listLinks();
+    if (existing.length >= FREE_LINK_LIMIT) {
+      return NextResponse.json(
+        {
+          error: `Free plan allows ${FREE_LINK_LIMIT} links. Upgrade to Pro for unlimited links.`,
+        },
+        { status: 403 }
+      );
+    }
+
+    const link = await store.createLink({
+      destination: (destination as string).trim(),
+      name: typeof name === "string" ? name.trim() : undefined,
+      channel: channelValue,
+    });
+
+    const url = `${appUrl(request)}/r/${link.code}`;
+    return NextResponse.json({ code: link.code, url, link }, { status: 201 });
+  } catch (err) {
     return NextResponse.json(
       {
-        error: `Free plan allows ${FREE_LINK_LIMIT} links. Upgrade to Pro for unlimited links.`,
+        error:
+          err instanceof Error ? err.message : "Could not create link.",
       },
-      { status: 403 }
+      { status: 500 }
     );
   }
-
-  const link = await store.createLink({
-    destination: (destination as string).trim(),
-    name: typeof name === "string" ? name.trim() : undefined,
-    channel: channelValue,
-  });
-
-  const url = `${appUrl(request)}/r/${link.code}`;
-  return NextResponse.json({ code: link.code, url, link }, { status: 201 });
 }
