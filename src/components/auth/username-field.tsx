@@ -2,6 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { inputClassName, labelClassName } from "@/components/auth/auth-shell";
+import {
+  USERNAME_ALLOWED_RE,
+  USERNAME_RE,
+} from "@/lib/username";
+
+export { USERNAME_ALLOWED_RE, USERNAME_RE } from "@/lib/username";
 
 /**
  * Username field with live availability checking.
@@ -12,9 +18,6 @@ import { inputClassName, labelClassName } from "@/components/auth/auth-shell";
  * (debounced, stale requests cancelled) and, when it is taken, shows
  * available suggestions the user can tap to fill in.
  */
-
-export const USERNAME_RE = /^[A-Za-z0-9_]{2,64}$/;
-export const USERNAME_ALLOWED_RE = /[^A-Za-z0-9_]/g;
 
 type Availability = "idle" | "checking" | "available" | "taken" | "error";
 

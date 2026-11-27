@@ -14,13 +14,12 @@ import AuthShell, {
   labelClassName,
 } from "@/components/auth/auth-shell";
 import OtpInput from "@/components/auth/otp-input";
-import UsernameField, {
-  USERNAME_RE,
-} from "@/components/auth/username-field";
+import UsernameField from "@/components/auth/username-field";
 import PasswordRules, {
   failedPasswordRules,
   passwordValid,
 } from "@/components/auth/password-rules";
+import { USERNAME_RE } from "@/lib/username";
 import { clerkErrorMessage, isClerkConfigured } from "@/lib/clerk";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

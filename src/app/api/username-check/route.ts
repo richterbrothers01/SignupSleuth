@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { clerkClient } from "@clerk/nextjs/server";
-import { USERNAME_RE } from "@/components/auth/username-field";
+import { USERNAME_RE } from "@/lib/username";
 
 /**
  * GET /api/username-check?username=<name>
