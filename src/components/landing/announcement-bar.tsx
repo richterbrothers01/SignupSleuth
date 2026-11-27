@@ -31,7 +31,7 @@ export default function AnnouncementBar() {
   return (
     <div className="relative flex items-center justify-center bg-primary px-10 py-2 text-[#101010]">
       <p className="font-mono text-[11px] font-bold tracking-widest uppercase">
-        Free for 5 links, no card required
+        Free for 3 links, no card required
       </p>
       <button
         type="button"

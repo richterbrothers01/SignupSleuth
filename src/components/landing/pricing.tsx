@@ -28,7 +28,7 @@ const PLANS: Plan[] = [
     priceNote: "forever",
     cta: "Start free",
     features: [
-      "5 tracked links",
+      "3 tracked links",
       "1 link per post",
       "Plain list of signups by post",
       "Where did you hear about us field",

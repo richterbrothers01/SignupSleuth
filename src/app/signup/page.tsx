@@ -634,7 +634,7 @@ function SignupForm() {
 
       <AuthItem>
         <p className="mt-6 text-center text-[13px] text-white/40">
-          Free for 5 links, no card required.
+          Free for 3 links, no card required.
         </p>
       </AuthItem>
 
@@ -675,7 +675,7 @@ export default function SignupPage() {
     </>
   );
   const sub = configured
-    ? "Free for 5 links. No card required."
+    ? "Free for 3 links. No card required."
     : "Sign-up is not connected yet.";
 
   return (

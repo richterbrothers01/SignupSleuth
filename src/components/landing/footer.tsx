@@ -108,7 +108,7 @@ export default function Footer() {
               signup
             </h3>
             <p className="mb-8 max-w-md text-sm leading-relaxed text-pretty text-white/50">
-              One link per post. A plain list of signups by post. Free for 5
+              One link per post. A plain list of signups by post. Free for 3
               links, $9 a month after that, no card required to start.
             </p>
 

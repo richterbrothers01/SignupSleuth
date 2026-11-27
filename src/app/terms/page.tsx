@@ -21,15 +21,15 @@ const SECTIONS: { heading: string; body: string[] }[] = [
   {
     heading: "2. Free plan",
     body: [
-      "The free plan includes 5 links, with no card required. Links on the free plan keep working unless you delete them or close your account.",
-      "If you need more than 5 links, you can move to Pro at any time.",
+      "The free plan includes 3 links, with no card required. Links on the free plan keep working unless you delete them or close your account.",
+      "If you need more than 3 links, you can move to Pro at any time.",
     ],
   },
   {
     heading: "3. Pro plan: $9 a month",
     body: [
       "Pro costs $9 a month and includes unlimited links, unlimited signups, and a custom subdomain for your short links.",
-      "Pro is billed monthly. You can cancel at any time, and Pro stays active until the end of the month you already paid for. After that, your account moves back to the free plan, and your first 5 links keep working.",
+      "Pro is billed monthly. You can cancel at any time, and Pro stays active until the end of the month you already paid for. After that, your account moves back to the free plan, and your first 3 links keep working.",
       "Prices may change. If the price changes, we will tell you before the new price applies, and you can cancel before it does.",
     ],
   },

@@ -27,7 +27,7 @@ export interface SignupRecord {
   created_at: string;
 }
 
-export const FREE_LINK_LIMIT = 5;
+export const FREE_LINK_LIMIT = 3;
 
 export function isValidChannel(value: unknown): value is Channel {
   return (
