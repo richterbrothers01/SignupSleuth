@@ -1,0 +1,404 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useAuth, useSignUp } from "@clerk/nextjs";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { ViewIcon, ViewOffIcon } from "@hugeicons/core-free-icons";
+import AuthShell, {
+  AppleButton,
+  AuthItem,
+  GoogleButton,
+  inputClassName,
+  labelClassName,
+} from "@/components/auth/auth-shell";
+import { clerkErrorMessage, isClerkConfigured } from "@/lib/clerk";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+type OAuthStrategy = "oauth_google" | "oauth_apple";
+
+function SignupForm() {
+  const router = useRouter();
+  const { signUp } = useSignUp();
+  const { isLoaded, isSignedIn } = useAuth();
+
+  const [name, setName] = useState("");
+  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  // Email verification step, only shown when Clerk asks for it.
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [code, setCode] = useState("");
+
+  useEffect(() => {
+    if (isSignedIn) router.replace("/dashboard");
+  }, [isSignedIn, router]);
+
+  /** Activate the finished sign-up and go to the dashboard. */
+  const finalizeAndGo = async () => {
+    const { error: finError } = await signUp.finalize({
+      navigate: async ({ decorateUrl }) => {
+        router.push(decorateUrl("/dashboard"));
+      },
+    });
+    if (finError) {
+      setError(clerkErrorMessage(finError));
+      return false;
+    }
+    return true;
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setNote("");
+    if (name.trim().length < 2) {
+      setError("Tell us your name.");
+      return;
+    }
+    const cleanUsername = username.trim();
+    if (cleanUsername.length < 2 || /\s/.test(cleanUsername)) {
+      setError("Pick a username, at least 2 characters, no spaces.");
+      return;
+    }
+    if (!EMAIL_RE.test(email.trim())) {
+      setError("That email does not look right.");
+      return;
+    }
+    if (password.length < 8) {
+      setError("Password needs at least 8 characters.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error: createError } = await signUp.create({
+        firstName: name.trim(),
+        username: cleanUsername,
+        emailAddress: email.trim(),
+        password,
+      });
+      if (createError) {
+        setError(clerkErrorMessage(createError));
+        return;
+      }
+      if (signUp.status === "complete") {
+        await finalizeAndGo();
+        return;
+      }
+      // Clerk wants the email verified first. Send the code and ask for it.
+      const { error: sendError } =
+        await signUp.verifications.sendEmailCode();
+      if (sendError) {
+        setError(clerkErrorMessage(sendError));
+        return;
+      }
+      setNeedsVerification(true);
+      setNote("We sent a code to your email. Enter it below to finish.");
+    } catch (err) {
+      setError(clerkErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setNote("");
+    if (code.trim().length < 4) {
+      setError("Enter the code from your email.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error: verifyError } =
+        await signUp.verifications.verifyEmailCode({
+          code: code.trim(),
+        });
+      if (verifyError) {
+        setError(clerkErrorMessage(verifyError));
+        return;
+      }
+      if (signUp.status === "complete") {
+        await finalizeAndGo();
+      } else {
+        setError("That code did not work. Check your email and try again.");
+      }
+    } catch (err) {
+      setError(clerkErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const oauth = async (strategy: OAuthStrategy) => {
+    setError("");
+    setNote("");
+    setBusy(true);
+    try {
+      const { error: ssoError } = await signUp.sso({
+        strategy,
+        redirectUrl: "/dashboard",
+        redirectCallbackUrl: "/signup",
+      });
+      if (ssoError) {
+        setError(clerkErrorMessage(ssoError));
+        setBusy(false);
+      }
+      // On success the browser leaves for the provider, so no reset here.
+    } catch (err) {
+      setError(clerkErrorMessage(err));
+      setBusy(false);
+    }
+  };
+
+  if (isSignedIn) return null;
+
+  const errorBox = error ? (
+    <AuthItem>
+      <p className="border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs leading-relaxed text-red-300">
+        {error}
+      </p>
+    </AuthItem>
+  ) : null;
+
+  const noteBox = note ? (
+    <AuthItem>
+      <p className="border border-primary/40 bg-primary/10 px-4 py-3 text-xs leading-relaxed text-primary">
+        {note}
+      </p>
+    </AuthItem>
+  ) : null;
+
+  if (needsVerification) {
+    return (
+      <>
+        <form onSubmit={verify} className="flex flex-col gap-5">
+          <AuthItem>
+            <div className="flex flex-col gap-2">
+              <label htmlFor="verify-code" className={labelClassName}>
+                Code from your email
+              </label>
+              <input
+                id="verify-code"
+                type="text"
+                inputMode="numeric"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="6-digit code"
+                autoComplete="one-time-code"
+                className={inputClassName}
+              />
+            </div>
+          </AuthItem>
+
+          {errorBox}
+          {noteBox}
+
+          <AuthItem>
+            <div className="mt-2">
+              <button
+                type="submit"
+                disabled={busy || !isLoaded}
+                className="w-full rounded-md bg-[#A3FF12] py-3 text-[14px] font-medium text-[#101010] transition-all duration-200 hover:bg-[#8fe600] active:scale-[0.98] disabled:opacity-50"
+              >
+                {busy ? "Verifying..." : "Verify and create account"}
+              </button>
+            </div>
+          </AuthItem>
+        </form>
+
+        <AuthItem>
+          <div className="mt-10 text-center text-[14px] text-white/50">
+            <button
+              type="button"
+              onClick={() => {
+                setNeedsVerification(false);
+                setCode("");
+                setError("");
+                setNote("");
+              }}
+              className="font-semibold text-white underline decoration-white/60 underline-offset-4 transition-colors duration-200 hover:text-primary hover:decoration-primary"
+            >
+              Back to sign up
+            </button>
+          </div>
+        </AuthItem>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <form onSubmit={submit} className="flex flex-col gap-5">
+        <AuthItem>
+          <div className="flex flex-col gap-2">
+            <label htmlFor="name" className={labelClassName}>
+              Name
+            </label>
+            <input
+              id="name"
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Your name"
+              autoComplete="name"
+              className={inputClassName}
+            />
+          </div>
+        </AuthItem>
+
+        <AuthItem>
+          <div className="flex flex-col gap-2">
+            <label htmlFor="username" className={labelClassName}>
+              Username
+            </label>
+            <input
+              id="username"
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="Pick a username"
+              autoComplete="username"
+              className={inputClassName}
+            />
+          </div>
+        </AuthItem>
+
+        <AuthItem>
+          <div className="flex flex-col gap-2">
+            <label htmlFor="email" className={labelClassName}>
+              Email
+            </label>
+            <input
+              id="email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              autoComplete="email"
+              className={inputClassName}
+            />
+          </div>
+        </AuthItem>
+
+        <AuthItem>
+          <div className="flex flex-col gap-2">
+            <label htmlFor="password" className={labelClassName}>
+              Password
+            </label>
+            <div className="relative">
+              <input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="At least 8 characters"
+                autoComplete="new-password"
+                className={`${inputClassName} pr-10`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="absolute inset-y-0 right-0 flex items-center pr-3 text-white/40 transition-colors duration-200 hover:text-white"
+              >
+                <HugeiconsIcon
+                  icon={showPassword ? ViewIcon : ViewOffIcon}
+                  className="size-5"
+                />
+              </button>
+            </div>
+          </div>
+        </AuthItem>
+
+        {errorBox}
+        {noteBox}
+
+        <AuthItem>
+          <div className="mt-2">
+            <button
+              type="submit"
+              disabled={busy || !isLoaded}
+              className="w-full rounded-md bg-[#A3FF12] py-3 text-[14px] font-medium text-[#101010] transition-all duration-200 hover:bg-[#8fe600] active:scale-[0.98] disabled:opacity-50"
+            >
+              {busy ? "Creating account..." : "Create account"}
+            </button>
+          </div>
+        </AuthItem>
+      </form>
+
+      <AuthItem>
+        <div className="mt-4 flex flex-col gap-3">
+          <GoogleButton
+            label="Sign up with Google"
+            disabled={busy || !isLoaded}
+            onClick={() => oauth("oauth_google")}
+          />
+          <AppleButton
+            label="Sign up with Apple"
+            disabled={busy || !isLoaded}
+            onClick={() => oauth("oauth_apple")}
+          />
+        </div>
+      </AuthItem>
+
+      <AuthItem>
+        <p className="mt-6 text-center text-[13px] text-white/40">
+          Free for 5 links, no card required.
+        </p>
+      </AuthItem>
+
+      <AuthItem>
+        <div className="mt-10 text-center text-[14px] text-white/50">
+          Already have an account?{" "}
+          <Link
+            href="/login"
+            className="font-semibold text-white underline decoration-white/60 underline-offset-4 transition-colors duration-200 hover:text-primary hover:decoration-primary"
+          >
+            Log in
+          </Link>
+        </div>
+      </AuthItem>
+    </>
+  );
+}
+
+/** Shown when the Clerk keys are missing: honest, no fake account. */
+function NotConfigured() {
+  return (
+    <AuthItem>
+      <p className="border border-primary/40 bg-primary/10 px-4 py-3 text-xs leading-relaxed text-primary">
+        Sign-up is not connected yet. The Clerk keys are missing, so this
+        form cannot create an account. Add the keys and reload the page.
+      </p>
+    </AuthItem>
+  );
+}
+
+export default function SignupPage() {
+  const configured = isClerkConfigured;
+  const title = (
+    <>
+      Create your
+      <br />
+      free account
+    </>
+  );
+  const sub = configured
+    ? "Free for 5 links. No card required."
+    : "Sign-up is not connected yet.";
+
+  return (
+    <AuthShell title={title} sub={sub}>
+      {configured ? <SignupForm /> : <NotConfigured />}
+    </AuthShell>
+  );
+}

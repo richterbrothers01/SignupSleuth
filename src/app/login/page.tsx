@@ -1,0 +1,491 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useAuth, useSignIn } from "@clerk/nextjs";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { ViewIcon, ViewOffIcon } from "@hugeicons/core-free-icons";
+import AuthShell, {
+  AppleButton,
+  AuthItem,
+  GoogleButton,
+  inputClassName,
+  labelClassName,
+} from "@/components/auth/auth-shell";
+import { clerkErrorMessage, isClerkConfigured } from "@/lib/clerk";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const REMEMBER_KEY = "signupsleuth-remember";
+
+type OAuthStrategy = "oauth_google" | "oauth_apple";
+
+function LoginForm() {
+  const router = useRouter();
+  const { signIn } = useSignIn();
+  const { isLoaded, isSignedIn } = useAuth();
+
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  // Read the saved preference during init, not in an effect.
+  const [remember, setRemember] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      const stored = window.localStorage.getItem(REMEMBER_KEY);
+      return stored === null ? true : stored === "1";
+    } catch {
+      return true;
+    }
+  });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  // Forgot password flow: send a reset code, then code + new password.
+  const [resetMode, setResetMode] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+  const [resetCode, setResetCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [resetNote, setResetNote] = useState("");
+
+  useEffect(() => {
+    if (isSignedIn) router.replace("/dashboard");
+  }, [isSignedIn, router]);
+
+  const toggleRemember = (checked: boolean) => {
+    setRemember(checked);
+    try {
+      window.localStorage.setItem(REMEMBER_KEY, checked ? "1" : "0");
+    } catch {
+      // Storage unavailable. Nothing else to do.
+    }
+  };
+
+  /** Activate the finished sign-in and go to the dashboard. */
+  const finalizeAndGo = async () => {
+    const { error: finError } = await signIn.finalize({
+      navigate: async ({ decorateUrl }) => {
+        router.push(decorateUrl("/dashboard"));
+      },
+    });
+    if (finError) {
+      setError(clerkErrorMessage(finError));
+      return false;
+    }
+    return true;
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    const id = identifier.trim();
+    const isEmail = EMAIL_RE.test(id);
+    const isUsername = id.length >= 2 && !/\s/.test(id);
+    if (!isEmail && !isUsername) {
+      setError("Enter a valid email or username.");
+      return;
+    }
+    if (password.length < 8) {
+      setError("Password needs at least 8 characters.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error: pwError } = await signIn.password({
+        identifier: id,
+        password,
+      });
+      if (pwError) {
+        setError(clerkErrorMessage(pwError));
+        return;
+      }
+      if (signIn.status === "complete") {
+        await finalizeAndGo();
+      } else if (signIn.status === "needs_second_factor") {
+        setError(
+          "This account needs a second verification step. Use Google or Apple, or reset your password."
+        );
+      } else {
+        setError(
+          "Sign-in needs another step that is not set up here. Try the password reset, or use Google or Apple."
+        );
+      }
+    } catch (err) {
+      setError(clerkErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const oauth = async (strategy: OAuthStrategy) => {
+    setError("");
+    setBusy(true);
+    try {
+      const { error: ssoError } = await signIn.sso({
+        strategy,
+        redirectUrl: "/dashboard",
+        redirectCallbackUrl: "/login",
+      });
+      if (ssoError) {
+        setError(clerkErrorMessage(ssoError));
+        setBusy(false);
+      }
+      // On success the browser leaves for the provider, so no reset here.
+    } catch (err) {
+      setError(clerkErrorMessage(err));
+      setBusy(false);
+    }
+  };
+
+  const sendResetCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setResetNote("");
+    const id = identifier.trim();
+    if (!EMAIL_RE.test(id)) {
+      setError("Password reset needs an email address, not a username.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error: createError } = await signIn.create({ identifier: id });
+      if (createError) {
+        setError(clerkErrorMessage(createError));
+        return;
+      }
+      const { error: sendError } =
+        await signIn.resetPasswordEmailCode.sendCode();
+      if (sendError) {
+        setError(clerkErrorMessage(sendError));
+        return;
+      }
+      setResetSent(true);
+      setResetNote("Reset code sent. Check your email.");
+    } catch (err) {
+      setError(clerkErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setResetNote("");
+    if (resetCode.trim().length < 4) {
+      setError("Enter the code from your email.");
+      return;
+    }
+    if (newPassword.length < 8) {
+      setError("New password needs at least 8 characters.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error: verifyError } =
+        await signIn.resetPasswordEmailCode.verifyCode({
+          code: resetCode.trim(),
+        });
+      if (verifyError) {
+        setError(clerkErrorMessage(verifyError));
+        return;
+      }
+      const { error: submitError } =
+        await signIn.resetPasswordEmailCode.submitPassword({
+          password: newPassword,
+        });
+      if (submitError) {
+        setError(clerkErrorMessage(submitError));
+        return;
+      }
+      if (signIn.status === "complete") {
+        await finalizeAndGo();
+      } else {
+        setError("That code did not work. Check your email and try again.");
+      }
+    } catch (err) {
+      setError(clerkErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const backToSignIn = () => {
+    setResetMode(false);
+    setResetSent(false);
+    setResetCode("");
+    setNewPassword("");
+    setResetNote("");
+    setError("");
+  };
+
+  if (isSignedIn) return null;
+
+  const errorBox = error ? (
+    <AuthItem>
+      <p className="border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs leading-relaxed text-red-300">
+        {error}
+      </p>
+    </AuthItem>
+  ) : null;
+
+  const noteBox = resetNote ? (
+    <AuthItem>
+      <p className="border border-primary/40 bg-primary/10 px-4 py-3 text-xs leading-relaxed text-primary">
+        {resetNote}
+      </p>
+    </AuthItem>
+  ) : null;
+
+  if (resetMode) {
+    return (
+      <>
+        <form
+          onSubmit={resetSent ? resetPassword : sendResetCode}
+          className="flex flex-col gap-5"
+        >
+          <AuthItem>
+            <div className="flex flex-col gap-2">
+              <label htmlFor="reset-identifier" className={labelClassName}>
+                Email
+              </label>
+              <input
+                id="reset-identifier"
+                type="email"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder="you@example.com"
+                autoComplete="email"
+                disabled={resetSent}
+                className={`${inputClassName} disabled:opacity-60`}
+              />
+            </div>
+          </AuthItem>
+
+          {resetSent && (
+            <>
+              <AuthItem>
+                <div className="flex flex-col gap-2">
+                  <label htmlFor="reset-code" className={labelClassName}>
+                    Code from your email
+                  </label>
+                  <input
+                    id="reset-code"
+                    type="text"
+                    inputMode="numeric"
+                    value={resetCode}
+                    onChange={(e) => setResetCode(e.target.value)}
+                    placeholder="6-digit code"
+                    autoComplete="one-time-code"
+                    className={inputClassName}
+                  />
+                </div>
+              </AuthItem>
+              <AuthItem>
+                <div className="flex flex-col gap-2">
+                  <label htmlFor="new-password" className={labelClassName}>
+                    New password
+                  </label>
+                  <input
+                    id="new-password"
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="At least 8 characters"
+                    autoComplete="new-password"
+                    className={inputClassName}
+                  />
+                </div>
+              </AuthItem>
+            </>
+          )}
+
+          {errorBox}
+          {noteBox}
+
+          <AuthItem>
+            <div className="mt-2">
+              <button
+                type="submit"
+                disabled={busy || !isLoaded}
+                className="w-full rounded-md bg-[#A3FF12] py-3 text-[14px] font-medium text-[#101010] transition-all duration-200 hover:bg-[#8fe600] active:scale-[0.98] disabled:opacity-50"
+              >
+                {busy
+                  ? "Working..."
+                  : resetSent
+                    ? "Reset password and sign in"
+                    : "Send reset code"}
+              </button>
+            </div>
+          </AuthItem>
+        </form>
+
+        <AuthItem>
+          <div className="mt-10 text-center text-[14px] text-white/50">
+            <button
+              type="button"
+              onClick={backToSignIn}
+              className="font-semibold text-white underline decoration-white/60 underline-offset-4 transition-colors duration-200 hover:text-primary hover:decoration-primary"
+            >
+              Back to sign in
+            </button>
+          </div>
+        </AuthItem>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <form onSubmit={submit} className="flex flex-col gap-5">
+        <AuthItem>
+          <div className="flex flex-col gap-2">
+            <label htmlFor="identifier" className={labelClassName}>
+              Email or username
+            </label>
+            <input
+              id="identifier"
+              type="text"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              placeholder="you@example.com"
+              autoComplete="username"
+              className={inputClassName}
+            />
+          </div>
+        </AuthItem>
+
+        <AuthItem>
+          <div className="flex flex-col gap-2">
+            <label htmlFor="password" className={labelClassName}>
+              Password
+            </label>
+            <div className="relative">
+              <input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Your password"
+                autoComplete="current-password"
+                className={`${inputClassName} pr-10`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="absolute inset-y-0 right-0 flex items-center pr-3 text-white/40 transition-colors duration-200 hover:text-white"
+              >
+                <HugeiconsIcon
+                  icon={showPassword ? ViewIcon : ViewOffIcon}
+                  className="size-5"
+                />
+              </button>
+            </div>
+          </div>
+        </AuthItem>
+
+        <AuthItem>
+          <div className="mt-1 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <input
+                id="remember"
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => toggleRemember(e.target.checked)}
+                className="size-[18px] rounded accent-[#A3FF12]"
+              />
+              <label htmlFor="remember" className="text-[14px] text-white/60">
+                Keep me signed in
+              </label>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setError("");
+                setResetNote("");
+                setResetMode(true);
+              }}
+              className="text-[14px] font-medium text-white underline decoration-white/60 underline-offset-4 transition-colors duration-200 hover:text-primary hover:decoration-primary"
+            >
+              Forgot password?
+            </button>
+          </div>
+        </AuthItem>
+
+        {errorBox}
+
+        <AuthItem>
+          <div className="mt-2">
+            <button
+              type="submit"
+              disabled={busy || !isLoaded}
+              className="w-full rounded-md bg-[#A3FF12] py-3 text-[14px] font-medium text-[#101010] transition-all duration-200 hover:bg-[#8fe600] active:scale-[0.98] disabled:opacity-50"
+            >
+              {busy ? "Signing in..." : "Sign in"}
+            </button>
+          </div>
+        </AuthItem>
+      </form>
+
+      <AuthItem>
+        <div className="mt-4 flex flex-col gap-3">
+          <GoogleButton
+            label="Sign in with Google"
+            disabled={busy || !isLoaded}
+            onClick={() => oauth("oauth_google")}
+          />
+          <AppleButton
+            label="Sign in with Apple"
+            disabled={busy || !isLoaded}
+            onClick={() => oauth("oauth_apple")}
+          />
+        </div>
+      </AuthItem>
+
+      <AuthItem>
+        <div className="mt-10 text-center text-[14px] text-white/50">
+          Haven&apos;t joined yet?{" "}
+          <Link
+            href="/signup"
+            className="font-semibold text-white underline decoration-white/60 underline-offset-4 transition-colors duration-200 hover:text-primary hover:decoration-primary"
+          >
+            Sign up
+          </Link>
+        </div>
+      </AuthItem>
+    </>
+  );
+}
+
+/** Shown when the Clerk keys are missing: honest, no fake sign-in. */
+function NotConfigured() {
+  return (
+    <AuthItem>
+      <p className="border border-primary/40 bg-primary/10 px-4 py-3 text-xs leading-relaxed text-primary">
+        Sign-in is not connected yet. The Clerk keys are missing, so this
+        form cannot sign you in. Add the keys and reload the page.
+      </p>
+    </AuthItem>
+  );
+}
+
+export default function LoginPage() {
+  const configured = isClerkConfigured;
+  const title = (
+    <>
+      Welcome
+      <br />
+      back
+    </>
+  );
+  const sub = configured
+    ? "You need to be signed in to access your dashboard."
+    : "Sign-in is not connected yet.";
+
+  return (
+    <AuthShell title={title} sub={sub}>
+      {configured ? <LoginForm /> : <NotConfigured />}
+    </AuthShell>
+  );
+}

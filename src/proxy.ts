@@ -1,0 +1,43 @@
+import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
+import {
+  NextResponse,
+  type NextFetchEvent,
+  type NextRequest,
+} from "next/server";
+
+// Only the dashboard is protected. Everything else stays public exactly as
+// the site already expects: /, /login, /signup, /r/[code], /terms,
+// /privacy, and /api/*.
+const isProtectedRoute = createRouteMatcher(["/dashboard(.*)"]);
+
+const clerk = clerkMiddleware(async (auth, req) => {
+  if (isProtectedRoute(req)) {
+    await auth.protect();
+  }
+});
+
+const clerkConfigured = Boolean(
+  process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY &&
+    process.env.CLERK_SECRET_KEY
+);
+
+// If the Clerk keys are missing, the proxy passes requests through instead
+// of crashing the whole site. The auth pages then show a clear
+// "not connected" notice instead of a fake sign-in.
+export default function proxy(req: NextRequest, event: NextFetchEvent) {
+  if (!clerkConfigured) {
+    return NextResponse.next();
+  }
+  return clerk(req, event);
+}
+
+export const config = {
+  matcher: [
+    // Skip Next.js internals and static files, unless found in search params
+    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
+    // Always run for API routes
+    "/(api|trpc)(.*)",
+    // Clerk frontend API routes
+    "/__clerk/(.*)",
+  ],
+};
