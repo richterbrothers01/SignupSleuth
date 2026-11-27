@@ -85,6 +85,13 @@ export default function AnalyticsPage() {
   const [selectedCode, setSelectedCode] = useState<string>("all");
   const [period, setPeriod] = useState<Period>("30");
 
+  // "now" is read only after mount (useEffect), never during render:
+  // Next.js prerendering errors on `new Date()` in a Client Component.
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+  }, []);
+
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
@@ -118,11 +125,11 @@ export default function AnalyticsPage() {
     [links, selectedCode]
   );
 
-  /** Signups in scope: selected link (if any) + period. */
+  /** Signups in scope: selected link (if any) + period. Before mount
+   *  `now` is null, so the period filter is skipped (no data yet anyway). */
   const scopedSignups = useMemo(() => {
-    const now = new Date();
     let from: Date | null = null;
-    if (period === "7" || period === "30") {
+    if (now && (period === "7" || period === "30")) {
       from = startOfDay(now);
       from.setDate(from.getDate() - (Number(period) - 1));
     }
@@ -134,7 +141,7 @@ export default function AnalyticsPage() {
       }
       return true;
     });
-  }, [signups, selectedCode, period]);
+  }, [signups, selectedCode, period, now]);
 
   /** Clicks are stored as an all-time total per link (no per-day data), so the
    *  period filter cannot apply to them. */
@@ -164,8 +171,10 @@ export default function AnalyticsPage() {
   /** Signups-over-time buckets for the selected scope + period. */
   const timeSeries = useMemo(() => {
     if (period === "7" || period === "30") {
+      // Before mount there is no "now" yet; buckets render after mount.
+      if (now === null) return [];
       const days = Number(period);
-      const to = new Date();
+      const to = now;
       const from = startOfDay(to);
       from.setDate(from.getDate() - (days - 1));
       const buckets = dailyBuckets(from, to);
@@ -221,7 +230,7 @@ export default function AnalyticsPage() {
       if (buckets[idx]) buckets[idx].signups += 1;
     }
     return buckets;
-  }, [scopedSignups, period]);
+  }, [scopedSignups, period, now]);
 
   /** Clicks vs signups bars. All links: one grouped pair per link. Single
    *  link: per-day signup bars (clicks are an all-time total per link, not

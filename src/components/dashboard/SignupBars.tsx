@@ -14,9 +14,9 @@ import type { SignupRecord } from "@/lib/types";
 
 const DAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 
-function dayIndex(iso: string): number {
+function dayIndex(iso: string, now: Date): number {
   const d = new Date(iso);
-  const today = new Date();
+  const today = new Date(now);
   today.setHours(0, 0, 0, 0);
   const day = new Date(d);
   day.setHours(0, 0, 0, 0);
@@ -31,15 +31,24 @@ export default function SignupBars({
   signups: SignupRecord[];
   totalClicks: number;
 }) {
+  // "now" is read only after mount (useEffect), never during render:
+  // Next.js prerendering errors on `new Date()` in a Client Component.
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+  }, []);
+
   const bars = useMemo(() => {
+    // Before mount there is no "now" yet; flat bars until then.
+    if (now === null) return [8, 8, 8, 8, 8, 8, 8];
     const counts = [0, 0, 0, 0, 0, 0, 0];
     for (const s of signups) {
-      const diff = dayIndex(s.created_at);
+      const diff = dayIndex(s.created_at, now);
       if (diff >= 0 && diff < 7) counts[6 - diff] += 1;
     }
     const max = Math.max(1, ...counts);
     return counts.map((c) => Math.max(8, Math.round((c / max) * 90)));
-  }, [signups]);
+  }, [signups, now]);
 
   const totalSignups = signups.length;
   const [activeIdx, setActiveIdx] = useState(0);

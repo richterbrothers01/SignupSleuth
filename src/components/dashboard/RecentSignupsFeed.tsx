@@ -66,6 +66,9 @@ export default function RecentSignupsFeed({
   links: LinkRecord[];
   signups: SignupRecord[];
 }) {
+  // "now" for timeAgo labels: read after mount, never during render.
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
   const items = useMemo<FeedItem[]>(() => {
     const byCode = new Map(links.map((l) => [l.code, l]));
     const rows: FeedItem[] = signups.slice(0, 5).map((s) => {
@@ -75,7 +78,7 @@ export default function RecentSignupsFeed({
           post: "Unknown",
           action: "Signup with no source, marked unknown",
           status: "unknown" as FeedStatus,
-          time: timeAgo(s.created_at),
+          time: timeAgo(s.created_at, nowMs ?? undefined),
         };
       }
       const link = byCode.get(s.link_code);
@@ -86,7 +89,7 @@ export default function RecentSignupsFeed({
           post,
           action: `Signup found later, field says ${post}`,
           status: "field" as FeedStatus,
-          time: timeAgo(s.created_at),
+          time: timeAgo(s.created_at, nowMs ?? undefined),
         };
       }
       return {
@@ -94,7 +97,7 @@ export default function RecentSignupsFeed({
         post,
         action: `New signup traced to ${post}`,
         status: "traced" as FeedStatus,
-        time: timeAgo(s.created_at),
+        time: timeAgo(s.created_at, nowMs ?? undefined),
       };
     });
     // Fill the stack with links still waiting for their first signup.
@@ -111,13 +114,15 @@ export default function RecentSignupsFeed({
       });
     }
     return rows;
-  }, [links, signups]);
+  }, [links, signups, nowMs]);
 
   const [activeIdx, setActiveIdx] = useState(0);
 
   useEffect(() => {
+    setNowMs(Date.now());
     if (items.length === 0) return;
     const interval = setInterval(() => {
+      setNowMs(Date.now());
       setActiveIdx((prev) => (prev + 1) % items.length);
     }, 2400);
     return () => clearInterval(interval);

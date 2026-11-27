@@ -69,6 +69,9 @@ export default function SourcesBars({
     return list.sort((a, b) => b.signups - a.signups);
   }, [links, signups]);
 
+  // "now" for timeAgo labels: read after mount, never during render.
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
   const log = useMemo<LogEntry[]>(() => {
     const byCode = new Map(links.map((l) => [l.code, l]));
     return signups.slice(0, 6).map((s) => {
@@ -83,16 +86,18 @@ export default function SourcesBars({
           : s.source === "field"
             ? `${post}: field says ${post}`
             : `${post}: new signup`,
-        time: timeAgo(s.created_at),
+        time: timeAgo(s.created_at, nowMs ?? undefined),
       };
     });
-  }, [links, signups]);
+  }, [links, signups, nowMs]);
 
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
+    setNowMs(Date.now());
     if (log.length === 0) return;
     const interval = setInterval(() => {
+      setNowMs(Date.now());
       setTick((prev) => (prev + 1) % log.length);
     }, 2000);
     return () => clearInterval(interval);
