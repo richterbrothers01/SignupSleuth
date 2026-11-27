@@ -19,6 +19,7 @@ import PasswordRules, {
   failedPasswordRules,
   passwordValid,
 } from "@/components/auth/password-rules";
+import PasswordStrength from "@/components/auth/password-strength";
 import { USERNAME_RE } from "@/lib/username";
 import { clerkErrorMessage, isClerkConfigured } from "@/lib/clerk";
 
@@ -564,6 +565,7 @@ function SignupForm() {
                 />
               </button>
             </div>
+            <PasswordStrength password={password} />
             <PasswordRules password={password} />
           </div>
         </AuthItem>

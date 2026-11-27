@@ -18,6 +18,7 @@ import PasswordRules, {
   failedPasswordRules,
   passwordValid,
 } from "@/components/auth/password-rules";
+import PasswordStrength from "@/components/auth/password-strength";
 import { clerkErrorMessage, isClerkConfigured } from "@/lib/clerk";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -340,6 +341,7 @@ function LoginForm() {
                     autoComplete="new-password"
                     className={inputClassName}
                   />
+                  <PasswordStrength password={newPassword} />
                   <PasswordRules password={newPassword} />
                 </div>
               </AuthItem>
