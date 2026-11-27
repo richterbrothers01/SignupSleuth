@@ -13,6 +13,14 @@ import AuthShell, {
   inputClassName,
   labelClassName,
 } from "@/components/auth/auth-shell";
+import OtpInput from "@/components/auth/otp-input";
+import UsernameField, {
+  USERNAME_RE,
+} from "@/components/auth/username-field";
+import PasswordRules, {
+  failedPasswordRules,
+  passwordValid,
+} from "@/components/auth/password-rules";
 import { clerkErrorMessage, isClerkConfigured } from "@/lib/clerk";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -26,6 +34,14 @@ function SignupForm() {
 
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
+  // true once the server confirms the username is free, false when taken,
+  // null while it is still unknown or being checked.
+  const [usernameAvailable, setUsernameAvailable] = useState<boolean | null>(
+    null
+  );
+  const [finishUsernameAvailable, setFinishUsernameAvailable] = useState<
+    boolean | null
+  >(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -121,16 +137,30 @@ function SignupForm() {
       return;
     }
     const cleanUsername = username.trim();
-    if (cleanUsername.length < 2 || /\s/.test(cleanUsername)) {
-      setError("Pick a username, at least 2 characters, no spaces.");
+    if (!USERNAME_RE.test(cleanUsername)) {
+      setError(
+        "Username can only use letters, numbers and underscores, no spaces."
+      );
+      return;
+    }
+    if (usernameAvailable === false) {
+      setError(
+        "That username is taken. Pick one of the suggestions, or another one."
+      );
+      return;
+    }
+    if (usernameAvailable === null) {
+      setError("Still checking that username. Wait a second and try again.");
       return;
     }
     if (!EMAIL_RE.test(email.trim())) {
       setError("That email does not look right.");
       return;
     }
-    if (password.length < 8) {
-      setError("Password needs at least 8 characters.");
+    if (!passwordValid(password)) {
+      setError(
+        `Password needs: ${failedPasswordRules(password).join(", ")}.`
+      );
       return;
     }
     setBusy(true);
@@ -165,19 +195,20 @@ function SignupForm() {
     }
   };
 
-  const verify = async (e: React.FormEvent) => {
-    e.preventDefault();
+  /** Verify the 6-digit email code. Called by the form button and by the
+   *  OTP input the moment the last digit rolls in. */
+  const verifyWithCode = async (codeToVerify: string) => {
     setError("");
     setNote("");
-    if (code.trim().length < 4) {
-      setError("Enter the code from your email.");
+    if (codeToVerify.trim().length < 6) {
+      setError("Enter the 6-digit code from your email.");
       return;
     }
     setBusy(true);
     try {
       const { error: verifyError } =
         await signUp.verifications.verifyEmailCode({
-          code: code.trim(),
+          code: codeToVerify.trim(),
         });
       if (verifyError) {
         setError(clerkErrorMessage(verifyError));
@@ -195,6 +226,32 @@ function SignupForm() {
     }
   };
 
+  const verify = (e: React.FormEvent) => {
+    e.preventDefault();
+    void verifyWithCode(code);
+  };
+
+  /** Send a fresh code to the same email. */
+  const resendCode = async () => {
+    setError("");
+    setNote("");
+    setCode("");
+    setBusy(true);
+    try {
+      const { error: sendError } =
+        await signUp.verifications.sendEmailCode();
+      if (sendError) {
+        setError(clerkErrorMessage(sendError));
+        return;
+      }
+      setNote("New code sent. Check your email.");
+    } catch (err) {
+      setError(clerkErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   /** Finish a Google/Apple sign-up that still needs a username. */
   const finishOAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -205,8 +262,20 @@ function SignupForm() {
       return;
     }
     const cleanUsername = username.trim();
-    if (cleanUsername.length < 2 || /\s/.test(cleanUsername)) {
-      setError("Pick a username, at least 2 characters, no spaces.");
+    if (!USERNAME_RE.test(cleanUsername)) {
+      setError(
+        "Username can only use letters, numbers and underscores, no spaces."
+      );
+      return;
+    }
+    if (finishUsernameAvailable === false) {
+      setError(
+        "That username is taken. Pick one of the suggestions, or another one."
+      );
+      return;
+    }
+    if (finishUsernameAvailable === null) {
+      setError("Still checking that username. Wait a second and try again.");
       return;
     }
     setBusy(true);
@@ -284,20 +353,20 @@ function SignupForm() {
       <>
         <form onSubmit={verify} className="flex flex-col gap-5">
           <AuthItem>
-            <div className="flex flex-col gap-2">
-              <label htmlFor="verify-code" className={labelClassName}>
-                Code from your email
-              </label>
-              <input
-                id="verify-code"
-                type="text"
-                inputMode="numeric"
+            <div className="flex flex-col items-center gap-3">
+              <span className={labelClassName}>Enter OTP</span>
+              <OtpInput
+                length={6}
                 value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="6-digit code"
-                autoComplete="one-time-code"
-                className={inputClassName}
+                onChange={setCode}
+                onComplete={(full) => void verifyWithCode(full)}
+                disabled={busy || !isLoaded}
+                autoFocus
               />
+              <p className="text-center text-[12px] text-white/40">
+                We sent a 6-digit code to {email.trim()}. It verifies
+                itself once all 6 digits are in.
+              </p>
             </div>
           </AuthItem>
 
@@ -316,6 +385,20 @@ function SignupForm() {
             </div>
           </AuthItem>
         </form>
+
+        <AuthItem>
+          <div className="mt-6 text-center text-[14px] text-white/50">
+            Didn&apos;t get the code?{" "}
+            <button
+              type="button"
+              onClick={() => void resendCode()}
+              disabled={busy || !isLoaded}
+              className="font-semibold text-white underline decoration-white/60 underline-offset-4 transition-colors duration-200 hover:text-primary hover:decoration-primary disabled:opacity-50"
+            >
+              Resend code
+            </button>
+          </div>
+        </AuthItem>
 
         <AuthItem>
           <div className="mt-10 text-center text-[14px] text-white/50">
@@ -366,20 +449,12 @@ function SignupForm() {
           </AuthItem>
 
           <AuthItem>
-            <div className="flex flex-col gap-2">
-              <label htmlFor="finish-username" className={labelClassName}>
-                Username
-              </label>
-              <input
-                id="finish-username"
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="Pick a username"
-                autoComplete="username"
-                className={inputClassName}
-              />
-            </div>
+            <UsernameField
+              id="finish-username"
+              value={username}
+              onChange={setUsername}
+              onAvailabilityChange={setFinishUsernameAvailable}
+            />
           </AuthItem>
 
           {errorBox}
@@ -438,20 +513,12 @@ function SignupForm() {
         </AuthItem>
 
         <AuthItem>
-          <div className="flex flex-col gap-2">
-            <label htmlFor="username" className={labelClassName}>
-              Username
-            </label>
-            <input
-              id="username"
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Pick a username"
-              autoComplete="username"
-              className={inputClassName}
-            />
-          </div>
+          <UsernameField
+            id="username"
+            value={username}
+            onChange={setUsername}
+            onAvailabilityChange={setUsernameAvailable}
+          />
         </AuthItem>
 
         <AuthItem>
@@ -498,6 +565,7 @@ function SignupForm() {
                 />
               </button>
             </div>
+            <PasswordRules password={password} />
           </div>
         </AuthItem>
 

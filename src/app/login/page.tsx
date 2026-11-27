@@ -13,6 +13,11 @@ import AuthShell, {
   inputClassName,
   labelClassName,
 } from "@/components/auth/auth-shell";
+import OtpInput from "@/components/auth/otp-input";
+import PasswordRules, {
+  failedPasswordRules,
+  passwordValid,
+} from "@/components/auth/password-rules";
 import { clerkErrorMessage, isClerkConfigured } from "@/lib/clerk";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -212,12 +217,14 @@ function LoginForm() {
     e.preventDefault();
     setError("");
     setResetNote("");
-    if (resetCode.trim().length < 4) {
-      setError("Enter the code from your email.");
+    if (resetCode.trim().length < 6) {
+      setError("Enter the 6-digit code from your email.");
       return;
     }
-    if (newPassword.length < 8) {
-      setError("New password needs at least 8 characters.");
+    if (!passwordValid(newPassword)) {
+      setError(
+        `New password needs: ${failedPasswordRules(newPassword).join(", ")}.`
+      );
       return;
     }
     setBusy(true);
@@ -305,20 +312,18 @@ function LoginForm() {
           {resetSent && (
             <>
               <AuthItem>
-                <div className="flex flex-col gap-2">
-                  <label htmlFor="reset-code" className={labelClassName}>
-                    Code from your email
-                  </label>
-                  <input
-                    id="reset-code"
-                    type="text"
-                    inputMode="numeric"
+                <div className="flex flex-col items-center gap-3">
+                  <span className={labelClassName}>Enter OTP</span>
+                  <OtpInput
+                    length={6}
                     value={resetCode}
-                    onChange={(e) => setResetCode(e.target.value)}
-                    placeholder="6-digit code"
-                    autoComplete="one-time-code"
-                    className={inputClassName}
+                    onChange={setResetCode}
+                    disabled={busy || !isLoaded}
+                    autoFocus
                   />
+                  <p className="text-center text-[12px] text-white/40">
+                    We sent a 6-digit code to {identifier.trim()}.
+                  </p>
                 </div>
               </AuthItem>
               <AuthItem>
@@ -335,6 +340,7 @@ function LoginForm() {
                     autoComplete="new-password"
                     className={inputClassName}
                   />
+                  <PasswordRules password={newPassword} />
                 </div>
               </AuthItem>
             </>
