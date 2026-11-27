@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth, useSignIn } from "@clerk/nextjs";
@@ -48,9 +48,23 @@ function LoginForm() {
   const [newPassword, setNewPassword] = useState("");
   const [resetNote, setResetNote] = useState("");
 
+  const finalizeHandled = useRef(false);
+
   useEffect(() => {
     if (isSignedIn) router.replace("/dashboard");
   }, [isSignedIn, router]);
+
+  // Handle the return from Google/Apple: if the sign-in finished on
+  // Clerk's side, activate the session and go to the dashboard instead of
+  // leaving the user on this page with nothing happening.
+  useEffect(() => {
+    if (!isLoaded || !signIn || isSignedIn || finalizeHandled.current) return;
+    if (signIn.status === "complete") {
+      finalizeHandled.current = true;
+      void finalizeAndGo();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoaded, isSignedIn, signIn?.status]);
 
   const toggleRemember = (checked: boolean) => {
     setRemember(checked);
@@ -124,7 +138,7 @@ function LoginForm() {
       const { error: ssoError } = await signIn.sso({
         strategy,
         redirectUrl: "/dashboard",
-        redirectCallbackUrl: "/login",
+        redirectCallbackUrl: "/sso-callback",
       });
       if (ssoError) {
         setError(clerkErrorMessage(ssoError));

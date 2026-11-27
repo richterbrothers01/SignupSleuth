@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth, useSignUp } from "@clerk/nextjs";
@@ -21,7 +21,7 @@ type OAuthStrategy = "oauth_google" | "oauth_apple";
 
 function SignupForm() {
   const router = useRouter();
-  const { signUp } = useSignUp();
+  const { signUp, fetchStatus } = useSignUp();
   const { isLoaded, isSignedIn } = useAuth();
 
   const [name, setName] = useState("");
@@ -37,9 +37,39 @@ function SignupForm() {
   const [needsVerification, setNeedsVerification] = useState(false);
   const [code, setCode] = useState("");
 
+  // "Finish your account" step: shown when the user comes back from Google
+  // or Apple and Clerk still needs a username before the account is done.
+  const [finishMode, setFinishMode] = useState(false);
+  const finishHandled = useRef(false);
+
   useEffect(() => {
     if (isSignedIn) router.replace("/dashboard");
   }, [isSignedIn, router]);
+
+  // Handle the return from Google/Apple: finish a completed sign-up, or
+  // show the username step when Clerk still needs it. A fresh visit has no
+  // email on the sign-up yet, so the finish step only appears after OAuth.
+  useEffect(() => {
+    if (fetchStatus !== "idle" || !signUp || isSignedIn || finishHandled.current)
+      return;
+    const extError = signUp.verifications?.externalAccount?.error;
+    if (extError) {
+      setError(clerkErrorMessage(extError));
+      finishHandled.current = true;
+      return;
+    }
+    if (signUp.status === "complete") {
+      finishHandled.current = true;
+      void finalizeAndGo();
+      return;
+    }
+    if (signUp.status === "missing_requirements" && signUp.emailAddress) {
+      if (signUp.firstName) setName(signUp.firstName);
+      setFinishMode(true);
+      finishHandled.current = true;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchStatus, isSignedIn, signUp?.status, signUp?.emailAddress]);
 
   /** Activate the finished sign-up and go to the dashboard. */
   const finalizeAndGo = async () => {
@@ -138,6 +168,51 @@ function SignupForm() {
     }
   };
 
+  /** Finish a Google/Apple sign-up that still needs a username. */
+  const finishOAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setNote("");
+    if (name.trim().length < 2) {
+      setError("Tell us your name.");
+      return;
+    }
+    const cleanUsername = username.trim();
+    if (cleanUsername.length < 2 || /\s/.test(cleanUsername)) {
+      setError("Pick a username, at least 2 characters, no spaces.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error: updateError } = await signUp.update({
+        firstName: name.trim(),
+        username: cleanUsername,
+      });
+      if (updateError) {
+        setError(clerkErrorMessage(updateError));
+        return;
+      }
+      if (signUp.status === "complete") {
+        await finalizeAndGo();
+        return;
+      }
+      // Google's email is already verified, so this should not happen, but
+      // if Clerk still wants a code, show that step instead of stalling.
+      const { error: sendError } =
+        await signUp.verifications.sendEmailCode();
+      if (sendError) {
+        setError(clerkErrorMessage(sendError));
+        return;
+      }
+      setNeedsVerification(true);
+      setNote("We sent a code to your email. Enter it below to finish.");
+    } catch (err) {
+      setError(clerkErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const oauth = async (strategy: OAuthStrategy) => {
     setError("");
     setNote("");
@@ -146,7 +221,7 @@ function SignupForm() {
       const { error: ssoError } = await signUp.sso({
         strategy,
         redirectUrl: "/dashboard",
-        redirectCallbackUrl: "/signup",
+        redirectCallbackUrl: "/sso-callback",
       });
       if (ssoError) {
         setError(clerkErrorMessage(ssoError));
@@ -222,6 +297,86 @@ function SignupForm() {
               onClick={() => {
                 setNeedsVerification(false);
                 setCode("");
+                setError("");
+                setNote("");
+              }}
+              className="font-semibold text-white underline decoration-white/60 underline-offset-4 transition-colors duration-200 hover:text-primary hover:decoration-primary"
+            >
+              Back to sign up
+            </button>
+          </div>
+        </AuthItem>
+      </>
+    );
+  }
+
+  if (finishMode) {
+    return (
+      <>
+        <form onSubmit={finishOAuth} className="flex flex-col gap-5">
+          <AuthItem>
+            <p className="border border-primary/40 bg-primary/10 px-4 py-3 text-xs leading-relaxed text-primary">
+              Signing up as {signUp.emailAddress}. One last step: pick a
+              username and your account is done.
+            </p>
+          </AuthItem>
+
+          <AuthItem>
+            <div className="flex flex-col gap-2">
+              <label htmlFor="finish-name" className={labelClassName}>
+                Name
+              </label>
+              <input
+                id="finish-name"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Your name"
+                autoComplete="name"
+                className={inputClassName}
+              />
+            </div>
+          </AuthItem>
+
+          <AuthItem>
+            <div className="flex flex-col gap-2">
+              <label htmlFor="finish-username" className={labelClassName}>
+                Username
+              </label>
+              <input
+                id="finish-username"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Pick a username"
+                autoComplete="username"
+                className={inputClassName}
+              />
+            </div>
+          </AuthItem>
+
+          {errorBox}
+          {noteBox}
+
+          <AuthItem>
+            <div className="mt-2">
+              <button
+                type="submit"
+                disabled={busy || !isLoaded}
+                className="w-full rounded-md bg-[#A3FF12] py-3 text-[14px] font-medium text-[#101010] transition-all duration-200 hover:bg-[#8fe600] active:scale-[0.98] disabled:opacity-50"
+              >
+                {busy ? "Finishing…" : "Finish creating account"}
+              </button>
+            </div>
+          </AuthItem>
+        </form>
+
+        <AuthItem>
+          <div className="mt-10 text-center text-[14px] text-white/50">
+            <button
+              type="button"
+              onClick={() => {
+                setFinishMode(false);
                 setError("");
                 setNote("");
               }}
