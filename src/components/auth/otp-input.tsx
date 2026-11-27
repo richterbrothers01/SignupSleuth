@@ -12,8 +12,10 @@ import { useEffect, useRef, useState } from "react";
  * up, never down.
  *
  * The parent owns the code string; this component only renders it and
- * reports changes. When every slot is filled it calls onComplete after a
- * short pause, so the last digit finishes rolling before anything happens.
+ * reports changes. It never verifies anything itself: verification
+ * happens only when the user taps the form's button. (Auto-verify used
+ * to fire here and double-submit with the button, which tripped Clerk's
+ * rate limit, so it was deleted.)
  */
 
 const SLOT = 3.5; // rem, matches h-14
@@ -27,7 +29,6 @@ interface OtpInputProps {
   length?: number;
   value: string;
   onChange: (code: string) => void;
-  onComplete?: (code: string) => void;
   /** Fired when the user tries to type a letter (or other non-digit). */
   onInvalidInput?: () => void;
   disabled?: boolean;
@@ -38,7 +39,6 @@ export default function OtpInput({
   length = 6,
   value,
   onChange,
-  onComplete,
   onInvalidInput,
   disabled = false,
   autoFocus = false,
@@ -58,15 +58,6 @@ export default function OtpInput({
   const rollsRef = useRef<number[]>(rolls);
   const prevValueRef = useRef<string>(value);
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
-  const completeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Guards the auto-verify: onComplete must fire once per completed code,
-  // never again just because the parent re-rendered. (A new function
-  // identity for onComplete on every render used to re-arm the timer and
-  // re-verify the same code in a loop, which also kept the inputs disabled
-  // and made Backspace look broken.)
-  const onCompleteRef = useRef(onComplete);
-  onCompleteRef.current = onComplete;
-  const lastCompletedRef = useRef<string>("");
 
   const focusSlot = (i: number) => {
     const clamped = Math.max(0, Math.min(length - 1, i));
@@ -136,27 +127,6 @@ export default function OtpInput({
       }, 60);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, length]);
-
-  // Fire onComplete once per completed code, after the last roll lands.
-  // The guard below is what stops the same code from being verified over
-  // and over on re-renders: once it has fired for a code, it will not fire
-  // again until the code itself changes.
-  useEffect(() => {
-    if (completeTimer.current) clearTimeout(completeTimer.current);
-    if (value.length === length && /^\d+$/.test(value)) {
-      if (lastCompletedRef.current === value) return;
-      completeTimer.current = setTimeout(() => {
-        lastCompletedRef.current = value;
-        onCompleteRef.current?.(value);
-      }, 500);
-    } else {
-      // Code no longer complete: allow a fresh auto-verify when it is.
-      lastCompletedRef.current = "";
-    }
-    return () => {
-      if (completeTimer.current) clearTimeout(completeTimer.current);
-    };
   }, [value, length]);
 
   const setDigit = (i: number, digit: string) => {

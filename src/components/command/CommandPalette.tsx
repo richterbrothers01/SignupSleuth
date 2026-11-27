@@ -33,8 +33,9 @@ import { applyTheme } from "@/components/theme-toggle";
 /**
  * Command palette, restyled from the user's pasted command-search-base
  * (same layoutId morph + AnimatePresence animations, SignupSleuth dark +
- * lime styling). Opens with Ctrl+K / Cmd+K, with the F key, from the
- * profile dropdown, or from the dashboard topbar search trigger.
+ * lime styling). Opens with the F key ONLY (no Ctrl+K / Cmd+K / Ctrl+F),
+ * from the profile dropdown, or from the dashboard topbar search trigger.
+ * Clicking outside the palette or pressing Esc closes it.
  *
  * Other components open it by dispatching this event on window:
  *   window.dispatchEvent(new CustomEvent(COMMAND_OPEN_EVENT))
@@ -82,6 +83,9 @@ export default function CommandPalette({
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  // The palette panel itself (trigger mode or centered mode — only one
+  // renders at a time). Clicks landing outside it close the palette.
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const items: CommandItem[] = useMemo(() => {
     const go = (href: string) => () => router.push(href);
@@ -216,13 +220,13 @@ export default function CommandPalette({
 
   useEffect(() => {
     const handleKeyDown = (e: globalThis.KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setIsOpen((v) => !v);
-        return;
-      }
+      // F is the ONLY keyboard shortcut that opens the palette. No
+      // Ctrl+K / Cmd+K, no Ctrl+F. Do not fire while typing in a field.
       if (
         e.key.toLowerCase() === "f" &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
         !isOpen &&
         document.activeElement?.tagName !== "INPUT" &&
         document.activeElement?.tagName !== "TEXTAREA"
@@ -238,6 +242,21 @@ export default function CommandPalette({
     };
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [isOpen]);
+
+  // Clicking anywhere outside the palette panel closes it. The overlay
+  // also closes on click, but this is what catches clicks that land on
+  // the page around the panel (for example the topbar) instead of the
+  // overlay itself.
+  useEffect(() => {
+    if (!isOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
   }, [isOpen]);
 
   const filteredItems = useMemo(() => {
@@ -436,6 +455,7 @@ export default function CommandPalette({
               </motion.button>
             ) : (
               <motion.div
+                ref={panelRef}
                 layoutId="command-palette"
                 transition={sharedTransition}
                 className="absolute -top-2 -left-2 z-50 flex h-80 w-72 flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#171717] shadow-[0_32px_64px_-15px_rgba(0,0,0,0.6)] sm:w-80 md:w-[400px] max-md:fixed max-md:inset-x-4 max-md:top-20 max-md:w-auto"
@@ -451,6 +471,7 @@ export default function CommandPalette({
         <AnimatePresence>
           {isOpen && (
             <motion.div
+              ref={panelRef}
               initial={{ opacity: 0, y: -8, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -8, scale: 0.98 }}

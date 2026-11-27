@@ -21,7 +21,7 @@ import PasswordRules, {
 } from "@/components/auth/password-rules";
 import PasswordStrength from "@/components/auth/password-strength";
 import { USERNAME_RE } from "@/lib/username";
-import { clerkErrorMessage, isClerkConfigured } from "@/lib/clerk";
+import { friendlyClerkError, isClerkConfigured } from "@/lib/clerk";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -76,6 +76,12 @@ function SignupForm() {
     );
   };
 
+  // True while a verification is running. The button is disabled while
+  // busy, but a ref guard is what actually stops a double tap from
+  // double-submitting the same code (each attempt counts toward Clerk's
+  // rate limit).
+  const verifyingRef = useRef(false);
+
   // True while this form is on screen. A sign-up that finishes after the
   // user already left (for example pressed Back) must not yank them to the
   // dashboard afterwards.
@@ -114,7 +120,7 @@ function SignupForm() {
       return;
     const extError = signUp.verifications?.externalAccount?.error;
     if (extError) {
-      setError(clerkErrorMessage(extError));
+      setError(friendlyClerkError(extError));
       finishHandled.current = true;
       return;
     }
@@ -140,7 +146,7 @@ function SignupForm() {
       },
     });
     if (finError) {
-      setError(clerkErrorMessage(finError));
+      setError(friendlyClerkError(finError));
       return false;
     }
     return true;
@@ -190,7 +196,11 @@ function SignupForm() {
         password,
       });
       if (createError) {
-        setError(clerkErrorMessage(createError));
+        // A breached password lands here: the message says so plainly,
+        // the user stays on the password step, the password field is
+        // left untouched so it can be edited in place, and the flow
+        // never advances to OTP until signUp.create succeeds.
+        setError(friendlyClerkError(createError));
         return;
       }
       if (signUp.status === "complete") {
@@ -201,27 +211,29 @@ function SignupForm() {
       const { error: sendError } =
         await signUp.verifications.sendEmailCode();
       if (sendError) {
-        setError(clerkErrorMessage(sendError));
+        setError(friendlyClerkError(sendError));
         return;
       }
       setNeedsVerification(true);
       setNote("We sent a code to your email. Enter it below to finish.");
     } catch (err) {
-      setError(clerkErrorMessage(err));
+      setError(friendlyClerkError(err));
     } finally {
       setBusy(false);
     }
   };
 
-  /** Verify the 6-digit email code. Called by the form button and by the
-   *  OTP input the moment the last digit rolls in. */
+  /** Verify the 6-digit email code. Called ONLY by the form button —
+   *  the OTP input never verifies on its own. */
   const verifyWithCode = async (codeToVerify: string) => {
+    if (verifyingRef.current) return;
     setError("");
     setNote("");
     if (codeToVerify.trim().length < 6) {
       setError("Enter the 6-digit code from your email.");
       return;
     }
+    verifyingRef.current = true;
     setBusy(true);
     try {
       const { error: verifyError } =
@@ -229,17 +241,7 @@ function SignupForm() {
           code: codeToVerify.trim(),
         });
       if (verifyError) {
-        const message = clerkErrorMessage(verifyError);
-        // Clerk rate-limits verification tries. Say plainly that the user
-        // must wait, instead of showing the same "too many requests" line
-        // while they keep hammering the button.
-        if (/too many requests/i.test(message)) {
-          setError(
-            "Too many tries. Wait a minute, then tap Resend code for a fresh one."
-          );
-        } else {
-          setError(message);
-        }
+        setError(friendlyClerkError(verifyError));
         return;
       }
       if (signUp.status === "complete") {
@@ -248,8 +250,9 @@ function SignupForm() {
         setError("That code did not work. Check your email and try again.");
       }
     } catch (err) {
-      setError(clerkErrorMessage(err));
+      setError(friendlyClerkError(err));
     } finally {
+      verifyingRef.current = false;
       setBusy(false);
     }
   };
@@ -269,12 +272,12 @@ function SignupForm() {
       const { error: sendError } =
         await signUp.verifications.sendEmailCode();
       if (sendError) {
-        setError(clerkErrorMessage(sendError));
+        setError(friendlyClerkError(sendError));
         return;
       }
       setNote("New code sent. Check your email.");
     } catch (err) {
-      setError(clerkErrorMessage(err));
+      setError(friendlyClerkError(err));
     } finally {
       setBusy(false);
     }
@@ -313,7 +316,7 @@ function SignupForm() {
         username: cleanUsername,
       });
       if (updateError) {
-        setError(clerkErrorMessage(updateError));
+        setError(friendlyClerkError(updateError));
         return;
       }
       if (signUp.status === "complete") {
@@ -325,13 +328,13 @@ function SignupForm() {
       const { error: sendError } =
         await signUp.verifications.sendEmailCode();
       if (sendError) {
-        setError(clerkErrorMessage(sendError));
+        setError(friendlyClerkError(sendError));
         return;
       }
       setNeedsVerification(true);
       setNote("We sent a code to your email. Enter it below to finish.");
     } catch (err) {
-      setError(clerkErrorMessage(err));
+      setError(friendlyClerkError(err));
     } finally {
       setBusy(false);
     }
@@ -348,12 +351,12 @@ function SignupForm() {
         redirectCallbackUrl: "/sso-callback",
       });
       if (ssoError) {
-        setError(clerkErrorMessage(ssoError));
+        setError(friendlyClerkError(ssoError));
         setBusy(false);
       }
       // On success the browser leaves for the provider, so no reset here.
     } catch (err) {
-      setError(clerkErrorMessage(err));
+      setError(friendlyClerkError(err));
       setBusy(false);
     }
   };
@@ -387,14 +390,13 @@ function SignupForm() {
                 length={6}
                 value={code}
                 onChange={setCode}
-                onComplete={(full) => void verifyWithCode(full)}
                 onInvalidInput={shakeVerifyForm}
                 disabled={busy || !isLoaded}
                 autoFocus
               />
               <p className="text-center text-[12px] text-white/40">
-                We sent a 6-digit code to {email.trim()}. It verifies
-                itself once all 6 digits are in.
+                We sent a 6-digit code to {email.trim()}. Enter it, then
+                tap Verify and create account.
               </p>
             </div>
           </AuthItem>

@@ -49,8 +49,8 @@ function SignedInControls() {
   if (!isLoaded || !isSignedIn) return <SignedOutControls />;
   return (
     <>
-      {/* Hidden trigger: the palette opens with Ctrl+K or from the profile
-          menu on the landing page. */}
+      {/* Hidden trigger: the palette opens with the F key or from the
+          profile menu on the landing page. */}
       <CommandPalette showTrigger={false} />
       <GitHubStarsButton />
       <Link

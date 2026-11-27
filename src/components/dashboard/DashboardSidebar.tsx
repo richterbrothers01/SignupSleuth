@@ -31,9 +31,10 @@ interface NavEntry {
 const MAIN_NAV: NavEntry[] = [
   { key: "home", label: "Home", href: "/dashboard", icon: Home01Icon },
   { key: "analytics", label: "Analytics", href: "/analytics", icon: Analytics01Icon },
-  { key: "settings", label: "Settings", href: "/settings", icon: Settings01Icon },
   { key: "subscribe", label: "Subscribe", href: "/subscribe", icon: Rocket01Icon },
   { key: "donate", label: "Donate", href: "/donate", icon: HeartAddIcon },
+  // Settings is the downmost main-nav item, under Donate — not in legal.
+  { key: "settings", label: "Settings", href: "/settings", icon: Settings01Icon },
 ];
 
 const LEGAL_NAV: NavEntry[] = [
@@ -140,7 +141,7 @@ export default function DashboardSidebar({
               onCloseMobile();
               openCommandPalette();
             }}
-            title="Search (Ctrl+K)"
+            title="Search (F)"
             className={cn(
               "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-white/60 transition-all duration-200 hover:bg-white/5 hover:text-white active:scale-[0.98]",
               collapsed && "justify-center px-0"
@@ -151,7 +152,7 @@ export default function DashboardSidebar({
               <>
                 <span className="min-w-0 flex-1 truncate text-left">Search</span>
                 <kbd className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white/40">
-                  Ctrl K
+                  F
                 </kbd>
               </>
             )}

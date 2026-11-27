@@ -32,7 +32,7 @@ const THEME_OPTIONS: { value: Theme; label: string }[] = [
 /**
  * Profile avatar + dropdown, Supabase-style. Used by the landing navbar
  * and the dashboard topbar. Menu: user email, All links, Command Menu
- * (Ctrl+K), Theme (System / Dark / Light), Sign out. There is no
+ * (F), Theme (System / Dark / Light), Sign out. There is no
  * "Account Preferences" item on purpose.
  *
  * Only render when Clerk is configured: the hook below must always run
@@ -136,7 +136,7 @@ export default function ProfileDropdown() {
               >
                 Command Menu
                 <kbd className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white/50">
-                  Ctrl K
+                  F
                 </kbd>
               </button>
             </div>

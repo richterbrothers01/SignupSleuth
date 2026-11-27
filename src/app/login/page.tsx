@@ -19,7 +19,7 @@ import PasswordRules, {
   passwordValid,
 } from "@/components/auth/password-rules";
 import PasswordStrength from "@/components/auth/password-strength";
-import { clerkErrorMessage, isClerkConfigured } from "@/lib/clerk";
+import { friendlyClerkError, isClerkConfigured } from "@/lib/clerk";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const REMEMBER_KEY = "signupsleuth-remember";
@@ -73,6 +73,12 @@ function LoginForm() {
   };
 
   const finalizeHandled = useRef(false);
+
+  // True while a password reset is running. The button is disabled while
+  // busy, but a ref guard is what actually stops a double tap from
+  // double-submitting the same code (each attempt counts toward Clerk's
+  // rate limit).
+  const resettingRef = useRef(false);
 
   // True while this form is on screen. A sign-in that finishes after the
   // user already left (for example pressed Back) must not yank them to the
@@ -133,7 +139,7 @@ function LoginForm() {
       },
     });
     if (finError) {
-      setError(clerkErrorMessage(finError));
+      setError(friendlyClerkError(finError));
       return false;
     }
     return true;
@@ -160,7 +166,7 @@ function LoginForm() {
         password,
       });
       if (pwError) {
-        setError(clerkErrorMessage(pwError));
+        setError(friendlyClerkError(pwError));
         return;
       }
       if (signIn.status === "complete") {
@@ -175,7 +181,7 @@ function LoginForm() {
         );
       }
     } catch (err) {
-      setError(clerkErrorMessage(err));
+      setError(friendlyClerkError(err));
     } finally {
       setBusy(false);
     }
@@ -191,12 +197,12 @@ function LoginForm() {
         redirectCallbackUrl: "/sso-callback",
       });
       if (ssoError) {
-        setError(clerkErrorMessage(ssoError));
+        setError(friendlyClerkError(ssoError));
         setBusy(false);
       }
       // On success the browser leaves for the provider, so no reset here.
     } catch (err) {
-      setError(clerkErrorMessage(err));
+      setError(friendlyClerkError(err));
       setBusy(false);
     }
   };
@@ -214,19 +220,19 @@ function LoginForm() {
     try {
       const { error: createError } = await signIn.create({ identifier: id });
       if (createError) {
-        setError(clerkErrorMessage(createError));
+        setError(friendlyClerkError(createError));
         return;
       }
       const { error: sendError } =
         await signIn.resetPasswordEmailCode.sendCode();
       if (sendError) {
-        setError(clerkErrorMessage(sendError));
+        setError(friendlyClerkError(sendError));
         return;
       }
       setResetSent(true);
       setResetNote("Reset code sent. Check your email.");
     } catch (err) {
-      setError(clerkErrorMessage(err));
+      setError(friendlyClerkError(err));
     } finally {
       setBusy(false);
     }
@@ -234,6 +240,7 @@ function LoginForm() {
 
   const resetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (resettingRef.current) return;
     setError("");
     setResetNote("");
     if (resetCode.trim().length < 6) {
@@ -246,6 +253,7 @@ function LoginForm() {
       );
       return;
     }
+    resettingRef.current = true;
     setBusy(true);
     try {
       const { error: verifyError } =
@@ -253,14 +261,12 @@ function LoginForm() {
           code: resetCode.trim(),
         });
       if (verifyError) {
-        const message = clerkErrorMessage(verifyError);
-        if (/too many requests/i.test(message)) {
-          setError(
-            "Too many tries. Wait a minute, then ask for a fresh code."
-          );
-        } else {
-          setError(message);
-        }
+        setError(
+          friendlyClerkError(verifyError, {
+            rateLimit:
+              "Too many tries. Wait a minute, then ask for a fresh code.",
+          })
+        );
         return;
       }
       const { error: submitError } =
@@ -268,7 +274,16 @@ function LoginForm() {
           password: newPassword,
         });
       if (submitError) {
-        setError(clerkErrorMessage(submitError));
+        // A breached new password lands here: the message says so
+        // plainly, the user stays on the reset step, the password field
+        // is left untouched so it can be edited in place, and nothing
+        // advances until submitPassword succeeds.
+        setError(
+          friendlyClerkError(submitError, {
+            rateLimit:
+              "Too many tries. Wait a minute, then ask for a fresh code.",
+          })
+        );
         return;
       }
       if (signIn.status === "complete") {
@@ -277,8 +292,13 @@ function LoginForm() {
         setError("That code did not work. Check your email and try again.");
       }
     } catch (err) {
-      setError(clerkErrorMessage(err));
+      setError(
+        friendlyClerkError(err, {
+          rateLimit: "Too many tries. Wait a minute, then ask for a fresh code.",
+        })
+      );
     } finally {
+      resettingRef.current = false;
       setBusy(false);
     }
   };

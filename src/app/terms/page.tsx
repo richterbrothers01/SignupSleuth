@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { auth } from "@clerk/nextjs/server";
+import DashboardLegalPage from "@/components/dashboard/DashboardLegalPage";
 
 export const metadata: Metadata = {
   title: "Terms and Conditions | SignupSleuth",
@@ -68,9 +70,18 @@ const SECTIONS: { heading: string; body: string[] }[] = [
   },
 ];
 
-export default function TermsPage() {
-  return (
-    <main className="dark min-h-screen bg-[#101010] text-white">
+export default async function TermsPage() {
+  // Signed-in visitors see this page inside the app shell (the sidebar
+  // stays and the content animates in, like every other dashboard page).
+  // Signed-out visitors keep the public minimal layout. auth() is wrapped
+  // so a missing Clerk setup never breaks the public page.
+  let userId: string | null = null;
+  try {
+    userId = (await auth()).userId;
+  } catch {
+    userId = null;
+  }
+  const content = (
       <div className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-6 sm:py-14">
         <Link
           href="/"
@@ -107,6 +118,13 @@ export default function TermsPage() {
           language.
         </p>
       </div>
+  );
+  if (userId) {
+    return <DashboardLegalPage active="terms">{content}</DashboardLegalPage>;
+  }
+  return (
+    <main className="dark min-h-screen bg-[#101010] text-white">
+      {content}
     </main>
   );
 }

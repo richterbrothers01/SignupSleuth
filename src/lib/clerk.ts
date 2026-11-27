@@ -9,6 +9,80 @@ export const isClerkConfigured = Boolean(
   process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 );
 
+const RATE_LIMIT_SIGNS = [
+  "too many requests",
+  "too_many_requests",
+  "rate limit",
+  "rate_limit",
+];
+
+const BREACH_SIGNS = [
+  "data breach",
+  "pwned",
+  "compromised",
+  "form_password_pwned",
+];
+
+/**
+ * One friendly message for every Clerk error, used on every error path
+ * (both the `{ error }` return and the `catch` branch). Clerk's raw
+ * messages leak through otherwise: a thrown rate-limit error skips the
+ * mapping that only ran on the return path.
+ *
+ * The helper inspects `err.errors[0].code` as well as the message text,
+ * because the code is what identifies a breached password
+ * (`form_password_pwned`) even when the wording differs.
+ *
+ * - Rate limit: plain "wait a minute" wording. The default text is the
+ *   signup flow's ("tap Resend code for a fresh one"); pass
+ *   `options.rateLimit` for a flow with its own wording (login reset).
+ * - Breached password: tells the user to pick a different password.
+ *   Callers keep the user on the password step and never clear the
+ *   field when this fires.
+ * - Everything else: the existing `clerkErrorMessage(err)` result.
+ */
+export function friendlyClerkError(
+  err: unknown,
+  options?: { rateLimit?: string }
+): string {
+  let code = "";
+  const parts: string[] = [];
+  if (err && typeof err === "object") {
+    const e = err as {
+      code?: string;
+      message?: string;
+      longMessage?: string;
+      errors?: Array<{
+        code?: string;
+        message?: string;
+        longMessage?: string;
+      }>;
+    };
+    if (typeof e.code === "string") code = e.code;
+    if (typeof e.longMessage === "string") parts.push(e.longMessage);
+    if (typeof e.message === "string") parts.push(e.message);
+    if (Array.isArray(e.errors)) {
+      for (const sub of e.errors) {
+        if (!code && typeof sub.code === "string") code = sub.code;
+        if (typeof sub.longMessage === "string") parts.push(sub.longMessage);
+        if (typeof sub.message === "string") parts.push(sub.message);
+      }
+    }
+  }
+  if (err instanceof Error && err.message) parts.push(err.message);
+  const haystack = `${code} ${parts.join(" ")}`.toLowerCase();
+  if (RATE_LIMIT_SIGNS.some((sign) => haystack.includes(sign))) {
+    return (
+      options?.rateLimit ??
+      "Too many tries. Wait a minute, then tap Resend code for a fresh one."
+    );
+  }
+  if (BREACH_SIGNS.some((sign) => haystack.includes(sign))) {
+    return "This password has appeared in a data breach. Pick a different password.";
+  }
+  return clerkErrorMessage(err);
+}
+
 /**
  * Pull the human-readable message out of a Clerk error, or fall back.
  * Clerk v7 methods return `{ error }` where error is a ClerkError (an

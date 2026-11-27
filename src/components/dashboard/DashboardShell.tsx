@@ -11,7 +11,14 @@ import ProfileDropdown from "@/components/ProfileDropdown";
 import CommandPalette from "@/components/command/CommandPalette";
 import DashboardSidebar from "./DashboardSidebar";
 
-export type ShellPage = "home" | "analytics" | "settings" | "subscribe" | "donate";
+export type ShellPage =
+  | "home"
+  | "analytics"
+  | "settings"
+  | "subscribe"
+  | "donate"
+  | "privacy"
+  | "terms";
 
 const COLLAPSED_KEY = "signupsleuth-sidebar-collapsed";
 
