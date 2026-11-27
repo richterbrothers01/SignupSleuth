@@ -12,7 +12,14 @@ const isProtectedRoute = createRouteMatcher(["/dashboard(.*)"]);
 
 const clerk = clerkMiddleware(async (auth, req) => {
   if (isProtectedRoute(req)) {
-    await auth.protect();
+    const { userId } = await auth();
+    if (!userId) {
+      // Send signed-out visitors to the app's own login page. Do NOT use
+      // auth.protect() here: it redirects to the sign-in URL configured in
+      // the Clerk dashboard (the hosted accounts.dev sign-in), which
+      // bypasses our custom Auth12 /login page.
+      return NextResponse.redirect(new URL("/login", req.url));
+    }
   }
 });
 
