@@ -1,13 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { auth } from "@clerk/nextjs/server";
 import DashboardLegalPage from "@/components/dashboard/DashboardLegalPage";
-
-// The page reads the visitor's auth state (Clerk auth()) to decide
-// between the app shell and the public layout, so it cannot be
-// statically prerendered. Without this, `next build` fails at the
-// prerender step ("uncached or runtime data during prerendering").
-export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Privacy Policy | SignupSleuth",
@@ -53,11 +48,13 @@ const SECTIONS: { heading: string; body: string[] }[] = [
   },
 ];
 
-export default async function PrivacyPage() {
-  // Signed-in visitors see this page inside the app shell (the sidebar
-  // stays and the content animates in, like every other dashboard page).
-  // Signed-out visitors keep the public minimal layout. auth() is wrapped
-  // so a missing Clerk setup never breaks the public page.
+// The auth check reads runtime data (Clerk auth()), so it lives in this
+// async component inside a Suspense boundary: with Cache Components on,
+// dynamic data access outside Suspense fails the build at prerender time.
+// Signed-in visitors see the app shell (sidebar stays, content animates
+// in); signed-out visitors keep the public minimal layout. auth() is
+// wrapped so a missing Clerk setup never breaks the public page.
+async function PrivacyContent() {
   let userId: string | null = null;
   try {
     userId = (await auth()).userId;
@@ -135,5 +132,15 @@ export default async function PrivacyPage() {
     <main className="dark min-h-screen bg-[#101010] text-white">
       {content}
     </main>
+  );
+}
+
+export default function PrivacyPage() {
+  return (
+    <Suspense
+      fallback={<main className="dark min-h-screen bg-[#101010] text-white" />}
+    >
+      <PrivacyContent />
+    </Suspense>
   );
 }
