@@ -35,6 +35,15 @@ function FlagImg({ region }: { region: Region }) {
  * anywhere in this file. Those shared-layout props caused the blank-pill
  * bug on the portfolio — the trigger could render invisible after a pick.
  * The spring animation does not need them.
+ *
+ * WIDTH IS NOT ANIMATED — deliberately. Animating width to the measured
+ * inner width (bounds.width) is a feedback loop: the inner width depends
+ * on this div's width, so every size change during the spring re-measures
+ * slightly smaller and the bar ratchets down to a sliver on its own
+ * (seen live 29 Nov 2026: 442px at load, 157px after 3s, ~10px after 8s,
+ * untouched). Width stays fixed at 100%; only height is animated, and
+ * height is safe because the inner height is set by its content, not by
+ * this div.
  */
 export default function RegionSelector({
   selectedId,
@@ -74,10 +83,9 @@ export default function RegionSelector({
       <motion.div
         ref={containerRef}
         animate={{
-          width: bounds.width > 0 ? bounds.width : "auto",
           height: bounds.height > 0 ? bounds.height : "auto",
         }}
-        className="rounded-xl border border-white/10 bg-[#171717]"
+        className="w-full rounded-xl border border-white/10 bg-[#171717]"
       >
         <div ref={ref}>
           <AnimatePresence mode="popLayout" initial={false}>
