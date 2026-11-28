@@ -1,0 +1,109 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
+import { auth } from "@clerk/nextjs/server";
+import DashboardLegalPage from "@/components/dashboard/DashboardLegalPage";
+
+export const metadata: Metadata = {
+  title: "Refund & Cancellation Policy | SignupSleuth",
+  description:
+    "How refunds work at SignupSleuth: the 14-day refund window, how to ask, and what happens after you cancel.",
+};
+
+const SECTIONS: { heading: string; body: string[] }[] = [
+  {
+    heading: "1. The 14-day refund window",
+    body: [
+      "If you pay for Pro and it is not what you expected, email us within 14 days of the payment and we will refund that payment in full. No questions about why, just the date of the payment and the email on the account.",
+    ],
+  },
+  {
+    heading: "2. After 14 days",
+    body: [
+      "After 14 days we do not refund the month already paid for. You can still cancel at any time, and Pro stays active until the end of the month you already paid for. After that your account moves back to the free plan, and your first 15 links keep working.",
+    ],
+  },
+  {
+    heading: "3. How refunds are paid",
+    body: [
+      "Refunds go back to the same card or payment method you paid with. Paddle, our merchant of record, handles the refund. It usually takes 5 to 10 business days to show up, depending on your bank.",
+    ],
+  },
+  {
+    heading: "4. How to ask",
+    body: [
+      "Email us from the email address on your account, with the date you paid. We will answer within 2 business days.",
+    ],
+  },
+];
+
+// The auth check reads runtime data (Clerk auth()), so it lives in this
+// async component inside a Suspense boundary: with Cache Components on,
+// dynamic data access outside Suspense fails the build at prerender time.
+// Signed-in visitors see the app shell (sidebar stays, content animates
+// in); signed-out visitors keep the public minimal layout. auth() is
+// wrapped so a missing Clerk setup never breaks the public page.
+async function RefundContent() {
+  let userId: string | null = null;
+  try {
+    userId = (await auth()).userId;
+  } catch {
+    userId = null;
+  }
+  const content = (
+      <div className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-6 sm:py-14">
+        <Link
+          href="/"
+          className="font-mono text-xs font-bold tracking-widest text-primary uppercase hover:underline"
+        >
+          Back to home
+        </Link>
+        <h1 className="mt-6 text-3xl font-bold tracking-tight sm:text-4xl">
+          Refund &amp; Cancellation Policy
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-white/50">
+          Last updated: 28 November 2026. This page is written in plain
+          language. If anything is unclear, ask us before you agree.
+        </p>
+        <div className="mt-8 space-y-8">
+          {SECTIONS.map((section) => (
+            <section key={section.heading}>
+              <h2 className="text-lg font-bold tracking-tight text-primary">
+                {section.heading}
+              </h2>
+              {section.body.map((paragraph) => (
+                <p
+                  key={paragraph.slice(0, 24)}
+                  className="mt-2 text-sm leading-relaxed text-white/70"
+                >
+                  {paragraph}
+                </p>
+              ))}
+            </section>
+          ))}
+        </div>
+        <p className="mt-10 border-t border-white/10 pt-5 text-xs text-white/40">
+          Questions about refunds? Email us and we will answer in plain
+          language.
+        </p>
+      </div>
+  );
+  if (userId) {
+    return <DashboardLegalPage active="refund">{content}</DashboardLegalPage>;
+  }
+  return (
+    <main className="dark min-h-screen bg-[#101010] text-white">
+      {content}
+    </main>
+  );
+}
+
+export default function RefundPage() {
+  return (
+    <Suspense
+      fallback={<main className="dark min-h-screen bg-[#101010] text-white" />}
+    >
+      <RefundContent />
+    </Suspense>
+  );
+}

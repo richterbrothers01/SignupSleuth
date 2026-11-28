@@ -18,7 +18,12 @@ export type ShellPage =
   | "subscribe"
   | "donate"
   | "privacy"
-  | "terms";
+  | "terms"
+  | "refund"
+  | "payment-terms"
+  | "subscription-policy"
+  | "taxes"
+  | "chargebacks";
 
 const COLLAPSED_KEY = "signupsleuth-sidebar-collapsed";
 

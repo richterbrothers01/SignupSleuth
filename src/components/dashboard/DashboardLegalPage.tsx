@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import DashboardShell from "./DashboardShell";
 
 /**
- * Privacy / Terms inside the app shell, for signed-in visitors: the
+ * Legal pages inside the app shell, for signed-in visitors: the
  * sidebar stays in place and the content animates in with the same
  * framer-motion entrance the other dashboard pages use, so navigating
  * from the sidebar is a transition instead of a full layout swap.
@@ -16,7 +16,14 @@ export default function DashboardLegalPage({
   active,
   children,
 }: {
-  active: "privacy" | "terms";
+  active:
+    | "privacy"
+    | "terms"
+    | "refund"
+    | "payment-terms"
+    | "subscription-policy"
+    | "taxes"
+    | "chargebacks";
   children: ReactNode;
 }) {
   return (

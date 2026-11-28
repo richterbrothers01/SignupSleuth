@@ -140,6 +140,11 @@ export default function Footer() {
             <FooterLinkColumn title="COMPANY">
               <FooterLink href="/terms">Terms</FooterLink>
               <FooterLink href="/privacy">Privacy</FooterLink>
+              <FooterLink href="/refund">Refund Policy</FooterLink>
+              <FooterLink href="/payment-terms">Payment Terms</FooterLink>
+              <FooterLink href="/subscription-policy">Subscription Policy</FooterLink>
+              <FooterLink href="/taxes">Taxes &amp; Fees</FooterLink>
+              <FooterLink href="/chargebacks">Chargebacks</FooterLink>
               <FooterLink href="/signup">Sign up</FooterLink>
             </FooterLinkColumn>
           </div>

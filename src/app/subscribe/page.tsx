@@ -1,9 +1,17 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { CheckmarkCircle01Icon } from "hugeicons-react";
 import DashboardShell from "@/components/dashboard/DashboardShell";
+import RegionSelector from "@/components/subscribe/RegionSelector";
+import {
+  REGION_STORAGE_KEY,
+  getRegion,
+  isRegionId,
+  type RegionId,
+} from "@/lib/regions";
 import { FREE_LINK_LIMIT } from "@/lib/types";
 
 const FREE_FEATURES = [
@@ -32,7 +40,7 @@ function PlanCard({
   delay,
 }: {
   name: string;
-  price: string;
+  price: React.ReactNode;
   blurb: string;
   features: string[];
   cta: React.ReactNode;
@@ -75,6 +83,30 @@ function PlanCard({
 }
 
 export default function SubscribePage() {
+  const [regionId, setRegionId] = useState<RegionId>("us");
+
+  // Load the saved region on mount (client-only, so the first render
+  // matches the server and there is no hydration mismatch).
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(REGION_STORAGE_KEY);
+      if (isRegionId(saved)) setRegionId(saved);
+    } catch {
+      // Storage unavailable; stay on the default region.
+    }
+  }, []);
+
+  const handleSelectRegion = (id: RegionId) => {
+    setRegionId(id);
+    try {
+      window.localStorage.setItem(REGION_STORAGE_KEY, id);
+    } catch {
+      // Persistence is best-effort.
+    }
+  };
+
+  const region = getRegion(regionId);
+
   return (
     <DashboardShell active="subscribe">
       <div className="mb-6">
@@ -83,6 +115,18 @@ export default function SubscribePage() {
           Free while you are small. Pro when your posts start bringing
           signups every week.
         </p>
+      </div>
+
+      <div className="mb-6 max-w-md">
+        <p className="font-mono text-[10px] font-bold tracking-widest text-white/40 uppercase">
+          Your region
+        </p>
+        <p className="mt-1 text-sm text-white/50">
+          Prices are shown in your currency. Pick your region below.
+        </p>
+        <div className="mt-3">
+          <RegionSelector selectedId={regionId} onSelect={handleSelectRegion} />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -103,7 +147,17 @@ export default function SubscribePage() {
         />
         <PlanCard
           name="Pro"
-          price="$9"
+          price={
+            <motion.span
+              key={region.id}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2, ease: "easeOut" }}
+              className="inline-block"
+            >
+              {region.price}
+            </motion.span>
+          }
           blurb="For creators who post every week and want every signup traced."
           features={PRO_FEATURES}
           featured
@@ -119,12 +173,36 @@ export default function SubscribePage() {
               </button>
               <p className="mt-2 text-center text-xs leading-relaxed text-white/50">
                 Pro checkout is not live yet, so there is nothing to pay
-                here. When it opens, it will be $9 a month, flat.
+                here. When it opens, it will be {region.price} a month, flat.
               </p>
             </div>
           }
         />
       </div>
+
+      <p className="mt-8 text-center text-xs leading-relaxed text-white/40">
+        Prices include any tax that applies. Read our{" "}
+        <Link href="/payment-terms" className="text-white/70 underline underline-offset-2 hover:text-white">
+          Payment &amp; Billing Terms
+        </Link>
+        ,{" "}
+        <Link href="/refund" className="text-white/70 underline underline-offset-2 hover:text-white">
+          Refund &amp; Cancellation Policy
+        </Link>
+        ,{" "}
+        <Link href="/subscription-policy" className="text-white/70 underline underline-offset-2 hover:text-white">
+          Subscription &amp; Auto-Renewal Policy
+        </Link>
+        ,{" "}
+        <Link href="/taxes" className="text-white/70 underline underline-offset-2 hover:text-white">
+          Taxes &amp; Extra Fees
+        </Link>{" "}
+        and{" "}
+        <Link href="/chargebacks" className="text-white/70 underline underline-offset-2 hover:text-white">
+          Chargebacks &amp; Failed Payments Policy
+        </Link>
+        .
+      </p>
     </DashboardShell>
   );
 }
