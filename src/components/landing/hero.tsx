@@ -235,7 +235,7 @@ export default function Hero() {
             variants={itemVariants}
             className="text-primary mb-10 inline-flex items-center gap-2 border border-white/10 bg-white/3 px-4 py-1.5 text-xs font-bold tracking-widest uppercase backdrop-blur-sm"
           >
-            Free for 3 links. No card required
+            Free for 15 links. No card required
           </motion.div>
 
           {/* Main Heading — 2 lines */}

@@ -28,7 +28,7 @@ const PLANS: Plan[] = [
     priceNote: "forever",
     cta: "Start free",
     features: [
-      "3 tracked links",
+      "15 tracked links",
       "1 link per post",
       "Plain list of signups by post",
       "Where did you hear about us field",
@@ -131,7 +131,7 @@ export default function Pricing() {
             variants={itemVariants}
             className="mt-6 max-w-2xl text-sm tracking-widest text-white/50 uppercase"
           >
-            Five links free. Unlimited links, your own subdomain and a ping per
+            Fifteen links free. Unlimited links, your own subdomain and a ping per
             signup for $9 a month flat.
           </motion.p>
         </motion.div>
