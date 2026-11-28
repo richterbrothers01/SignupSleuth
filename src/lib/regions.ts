@@ -25,8 +25,8 @@ export const REGIONS: Region[] = [
   {
     id: "au",
     name: "Australia",
-    price: "A$14",
-    priceLabel: "A$14/mo",
+    price: "A$9",
+    priceLabel: "A$9/mo",
     flag: "https://hatscripts.github.io/circle-flags/flags/au.svg",
     flagFallback: "https://flagcdn.com/w80/au.png",
   },

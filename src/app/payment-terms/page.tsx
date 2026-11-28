@@ -14,7 +14,7 @@ const SECTIONS: { heading: string; body: string[] }[] = [
   {
     heading: "1. What you pay for",
     body: [
-      "Pro costs $9 a month in the United States, ₹99 a month in India, and A$14 a month in Australia. The free plan costs nothing and includes 15 links. Prices are per month, per account.",
+      "Pro costs $9 a month in the United States, ₹99 a month in India, and A$9 a month in Australia. The free plan costs nothing and includes 15 links. Prices are per month, per account.",
     ],
   },
   {
