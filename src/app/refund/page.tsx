@@ -7,20 +7,20 @@ import DashboardLegalPage from "@/components/dashboard/DashboardLegalPage";
 export const metadata: Metadata = {
   title: "Refund & Cancellation Policy | SignupSleuth",
   description:
-    "How refunds work at SignupSleuth: the 14-day refund window, how to ask, and what happens after you cancel.",
+    "How refunds work at SignupSleuth: the 72-hour refund window, how to ask, and what happens after you cancel.",
 };
 
 const SECTIONS: { heading: string; body: string[] }[] = [
   {
-    heading: "1. The 14-day refund window",
+    heading: "1. The 72-hour refund window",
     body: [
-      "If you pay for Pro and it is not what you expected, email us within 14 days of the payment and we will refund that payment in full. No questions about why, just the date of the payment and the email on the account.",
+      "If you pay for Pro and it is not what you expected, email us within 72 hours of the payment and we will refund that payment in full. No questions about why, just the date of the payment and the email on the account.",
     ],
   },
   {
-    heading: "2. After 14 days",
+    heading: "2. After 72 hours",
     body: [
-      "After 14 days we do not refund the month already paid for. You can still cancel at any time, and Pro stays active until the end of the month you already paid for. After that your account moves back to the free plan, and your first 15 links keep working.",
+      "After 72 hours we do not refund the month already paid for. You can still cancel at any time, and Pro stays active until the end of the month you already paid for. After that your account moves back to the free plan, and your first 15 links keep working.",
     ],
   },
   {
