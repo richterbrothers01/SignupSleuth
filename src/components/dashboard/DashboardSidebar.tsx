@@ -69,7 +69,7 @@ export default function DashboardSidebar({
   onHoverChange,
   onCloseMobile,
 }: {
-  active: ShellPage;
+  active: ShellPage | null;
   expanded: boolean;
   mobileOpen: boolean;
   onHoverChange: (hovered: boolean) => void;
@@ -78,40 +78,81 @@ export default function DashboardSidebar({
   // --- Glide pill: one pill behind the active item, measured, never shared-layout ---
   const navRef = useRef<HTMLElement | null>(null);
   const itemRefs = useRef(new Map<string, HTMLAnchorElement>());
-  const [pill, setPill] = useState<{ top: number; height: number } | null>(null);
+  const iconRefs = useRef(new Map<string, HTMLSpanElement>());
+  const [pill, setPill] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    height: number;
+  } | null>(null);
 
   const measurePill = useCallback(() => {
     const nav = navRef.current;
-    const el = itemRefs.current.get(active);
-    if (!nav || !el) {
+    if (!nav || !active) {
       setPill((prev) => (prev === null ? prev : null));
       return;
     }
     const navRect = nav.getBoundingClientRect();
-    const rect = el.getBoundingClientRect();
-    const top = rect.top - navRect.top + nav.scrollTop;
-    const height = rect.height;
+    const scrollTop = nav.scrollTop;
+    let next: { top: number; left: number; width: number; height: number } | null = null;
+    if (!expanded) {
+      // Collapsed (icons-only): an icon-sized pill, centred on the ACTIVE
+      // ICON — measured from the icon itself, never from the row. It must
+      // not reach the left edge of the bar and must not be wider than the
+      // icon row (29 Nov 2026: the full-width pill sat shifted left of
+      // the gear icon).
+      const icon = iconRefs.current.get(active);
+      if (icon) {
+        const r = icon.getBoundingClientRect();
+        const size = 44;
+        next = {
+          top: r.top - navRect.top + scrollTop + r.height / 2 - size / 2,
+          left: r.left - navRect.left + r.width / 2 - size / 2,
+          width: size,
+          height: size,
+        };
+      }
+    } else {
+      // Expanded: the pill spans the full nav row, as before.
+      const el = itemRefs.current.get(active);
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        next = {
+          top: rect.top - navRect.top + scrollTop,
+          left: rect.left - navRect.left,
+          width: rect.width,
+          height: rect.height,
+        };
+      }
+    }
     setPill((prev) =>
-      prev && prev.top === top && prev.height === height
+      prev &&
+      next &&
+      prev.top === next.top &&
+      prev.left === next.left &&
+      prev.width === next.width &&
+      prev.height === next.height
         ? prev
-        : { top, height }
+        : next
     );
-  }, [active]);
+  }, [active, expanded]);
 
   // Measure before first paint so the pill never flashes from the top.
   useLayoutEffect(() => {
     measurePill();
   }, [measurePill, expanded]);
 
-  // Re-measure whenever layout can change: nav resize, active item
-  // resize, window resize.
+  // Re-measure whenever layout can change: nav resize, active item or
+  // icon resize, window resize, expand/collapse.
   useEffect(() => {
     const nav = navRef.current;
     if (!nav || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => measurePill());
     ro.observe(nav);
-    const el = itemRefs.current.get(active);
+    const el = active ? itemRefs.current.get(active) : undefined;
     if (el) ro.observe(el);
+    const icon = active ? iconRefs.current.get(active) : undefined;
+    if (icon) ro.observe(icon);
     window.addEventListener("resize", measurePill);
     return () => {
       ro.disconnect();
@@ -129,12 +170,14 @@ export default function DashboardSidebar({
     );
 
   // Rows keep one layout in both states; only the horizontal padding
-  // animates (12px expanded, 28px collapsed centres the 20px icon in
-  // the 76px bar), so the icon glides instead of jumping.
+  // animates. Collapsed padding is px-4, not px-7: with the nav's px-3,
+  // a 20px icon then sits at 12 + 16 = 28px from the bar edge, centred
+  // in the 76px bar (28 + 10 = 38 = centre). px-7 put the icon 12px
+  // right of centre, which is why the old pill looked shifted left.
   const rowClass = (isActive: boolean) =>
     cn(
       "group relative z-10 flex items-center gap-3 rounded-xl py-2.5 text-sm font-semibold transition-all duration-300 ease-out active:scale-[0.98]",
-      expanded ? "px-3" : "px-7",
+      expanded ? "px-3" : "px-4",
       isActive
         ? "text-primary"
         : "text-white/60 hover:bg-white/5 hover:text-white"
@@ -161,7 +204,15 @@ export default function DashboardSidebar({
           aria-current={isActive ? "page" : undefined}
           className={rowClass(isActive)}
         >
-          <Icon className="h-5 w-5 shrink-0" />
+          <span
+            ref={(el) => {
+              if (el) iconRefs.current.set(item.key, el);
+              else iconRefs.current.delete(item.key);
+            }}
+            className="flex h-5 w-5 shrink-0 items-center justify-center"
+          >
+            <Icon className="h-5 w-5 shrink-0" />
+          </span>
           <span className={labelClass()}>{item.label}</span>
         </Link>
       </motion.div>
@@ -210,15 +261,19 @@ export default function DashboardSidebar({
 
       <nav ref={navRef} className="relative flex-1 space-y-1 overflow-y-auto px-3 py-4">
         {/* The glide pill: one element, measured position, ~350ms
-            power2.inOut. NO layoutId, NO layout="position", NO
-            framer-motion layout prop anywhere in this sidebar — those
-            shared-layout props caused the portfolio blank-pill bug. */}
+            power2.inOut. Collapsed it is a 44px square centred on the
+            active icon; expanded it spans the full row. NO layoutId, NO
+            layout="position", NO framer-motion layout prop anywhere in
+            this sidebar — those shared-layout props caused the portfolio
+            blank-pill bug. */}
         <motion.div
           aria-hidden
-          className="pointer-events-none absolute top-0 right-3 left-3 z-0 rounded-xl bg-primary/15"
+          className="pointer-events-none absolute top-0 left-0 z-0 rounded-xl bg-primary/15"
           initial={false}
           animate={{
+            x: pill ? pill.left : 0,
             y: pill ? pill.top : 0,
+            width: pill ? pill.width : 0,
             height: pill ? pill.height : 0,
             opacity: pill ? 1 : 0,
           }}
@@ -239,7 +294,7 @@ export default function DashboardSidebar({
             title="Search (F)"
             className={cn(
               "flex w-full items-center gap-3 rounded-xl py-2.5 text-sm font-semibold text-white/60 transition-all duration-300 ease-out hover:bg-white/5 hover:text-white active:scale-[0.98]",
-              expanded ? "px-3" : "px-7"
+              expanded ? "px-3" : "px-4"
             )}
           >
             <Search01Icon className="h-5 w-5 shrink-0" />

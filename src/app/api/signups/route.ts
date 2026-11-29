@@ -78,9 +78,19 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { code, source } = body as { code?: unknown; source?: unknown };
+  const { code, source, attemptId } = body as {
+    code?: unknown;
+    source?: unknown;
+    attemptId?: unknown;
+  };
 
   const sourceValue: SignupSource = source === "field" ? "field" : "link";
+  // The snippet's per-attempt id: optional, unguessable, only ever used
+  // to retract this one row again. A bad value is ignored, never stored.
+  const attemptValue =
+    typeof attemptId === "string" && attemptId.trim().length > 0 && attemptId.length <= 128
+      ? attemptId.trim()
+      : null;
 
   try {
     let linkCode: string | null = null;
@@ -99,7 +109,7 @@ export async function POST(request: NextRequest) {
     }
 
     const store = getStore();
-    const signup = await store.recordSignup(linkCode, sourceValue);
+    const signup = await store.recordSignup(linkCode, sourceValue, attemptValue);
     return cors(NextResponse.json({ signup }, { status: 201 }));
   } catch (err) {
     return cors(

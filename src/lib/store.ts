@@ -50,6 +50,12 @@
  *   create index if not exists signups_link_code_idx on signups (link_code);
  *   create index if not exists clicks_link_code_idx on clicks (link_code);
  *
+ *   -- One-line snippet, auto-detect (29 Nov 2026): each snippet attempt
+ *   -- carries a random attempt_id so a failed classic-form signup (page
+ *   -- reloaded with an error) can be retracted again by code + attempt.
+ *   alter table public.signups add column if not exists attempt_id text;
+ *   create index if not exists signups_attempt_idx on signups (attempt_id);
+ *
  *   -- Link groups (29 Nov 2026): one group = one product / startup,
  *   -- named by the user. Links carry a nullable group_id; deleting a
  *   -- group ungroups its links (ON DELETE SET NULL) instead of deleting
@@ -151,8 +157,15 @@ export interface Store {
   recordClick(code: string): Promise<void>;
   recordSignup(
     code: string | null,
-    source: SignupSource
+    source: SignupSource,
+    attemptId?: string | null
   ): Promise<SignupRecord>;
+  /**
+   * Delete the signup recorded for one snippet attempt (code + attemptId
+   * must BOTH match). Idempotent: false when nothing matched. Only ever
+   * deletes rows carrying that attempt id — never by code alone.
+   */
+  retractSignup(code: string, attemptId: string): Promise<boolean>;
   listSignups(userId: string): Promise<SignupRecord[]>;
   getUserSettings(userId: string): Promise<UserSettings>;
   saveUserSettings(
@@ -249,6 +262,7 @@ type SignupRow = {
   id: string;
   link_code: string | null;
   source: string;
+  attempt_id: string | null;
   created_at: string;
 };
 
@@ -287,6 +301,7 @@ function toSignupRecord(row: SignupRow): SignupRecord {
     id: row.id,
     link_code: row.link_code,
     source: row.source === "field" ? "field" : "link",
+    attempt_id: row.attempt_id ?? null,
     created_at: row.created_at,
   };
 }
@@ -529,18 +544,32 @@ const supabaseStore: Store = {
     await client.from("clicks").insert({ link_code: code });
   },
 
-  async recordSignup(code, source) {
+  async recordSignup(code, source, attemptId) {
     const client = getSupabase();
     if (!client) throw new Error("Supabase is not configured.");
     const { data, error } = await client
       .from("signups")
-      .insert({ link_code: code, source })
+      .insert({ link_code: code, source, attempt_id: attemptId ?? null })
       .select()
       .single();
     if (error || !data) {
       throw new Error(error?.message ?? "Could not record signup.");
     }
     return toSignupRecord(data as SignupRow);
+  },
+
+  async retractSignup(code, attemptId) {
+    const client = getSupabase();
+    if (!client) return false;
+    // BOTH must match: a code alone never deletes anything.
+    const { data, error } = await client
+      .from("signups")
+      .delete()
+      .eq("link_code", code)
+      .eq("attempt_id", attemptId)
+      .select("id");
+    if (error) return false;
+    return Array.isArray(data) && data.length > 0;
   },
 
   async listSignups(userId) {
@@ -689,6 +718,7 @@ function seedMemoryUser(state: MemoryUserState): void {
         id: randomId(),
         link_code: code,
         source,
+        attempt_id: null,
         created_at: minutesAgo(startMin + i * 37),
       });
     }
@@ -820,11 +850,12 @@ const memoryStore: Store = {
     if (found) found.link.clicks += 1;
   },
 
-  async recordSignup(code, source) {
+  async recordSignup(code, source, attemptId) {
     const record: SignupRecord = {
       id: randomId(),
       link_code: code,
       source,
+      attempt_id: attemptId ?? null,
       created_at: new Date().toISOString(),
     };
     if (code === null) {
@@ -837,6 +868,26 @@ const memoryStore: Store = {
       getMemoryUser(found.userId).signups.unshift(record);
     }
     return record;
+  },
+
+  async retractSignup(code, attemptId) {
+    let removed = false;
+    for (const state of memoryUsers.values()) {
+      const before = state.signups.length;
+      state.signups = state.signups.filter(
+        (s) => !(s.link_code === code && s.attempt_id === attemptId)
+      );
+      if (state.signups.length !== before) removed = true;
+    }
+    const beforeUnknown = memoryUnknownSignups.length;
+    for (let i = memoryUnknownSignups.length - 1; i >= 0; i--) {
+      const s = memoryUnknownSignups[i];
+      if (s.link_code === code && s.attempt_id === attemptId) {
+        memoryUnknownSignups.splice(i, 1);
+      }
+    }
+    if (memoryUnknownSignups.length !== beforeUnknown) removed = true;
+    return removed;
   },
 
   async listSignups(userId) {

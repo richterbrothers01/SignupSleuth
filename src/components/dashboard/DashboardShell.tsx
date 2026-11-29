@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { usePathname } from "next/navigation";
 import { Menu01Icon } from "hugeicons-react";
 import { cn } from "@/lib/utils";
 import { isClerkConfigured } from "@/lib/clerk";
@@ -26,6 +27,23 @@ export type ShellPage =
   | "taxes"
   | "chargebacks";
 
+/** Which sidebar item is active, from the URL. Unknown paths → none. */
+const PATH_TO_PAGE: Record<string, ShellPage> = {
+  "/dashboard": "home",
+  "/analytics": "analytics",
+  "/groups": "groups",
+  "/settings": "settings",
+  "/subscribe": "subscribe",
+  "/donate": "donate",
+  "/privacy": "privacy",
+  "/terms": "terms",
+  "/refund": "refund",
+  "/payment-terms": "payment-terms",
+  "/subscription-policy": "subscription-policy",
+  "/taxes": "taxes",
+  "/chargebacks": "chargebacks",
+};
+
 const EXPAND_TIMING = {
   transitionDuration: "300ms",
   transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
@@ -44,19 +62,22 @@ const COLLAPSE_TIMING = {
  * + a slim topbar with the command search, theme toggle, GitHub stars
  * button and profile menu.
  *
+ * The shell lives in the shared (app) route-group layout, so it mounts
+ * ONCE and persists across navigations — the sidebar never remounts,
+ * never replays its entrance, and the glide pill visibly travels between
+ * items. Only the main content animates on navigation (a subtle rise +
+ * fade, keyed by pathname). The active item comes from the URL, not from
+ * a per-page prop.
+ *
  * Hover owns the sidebar state now — there is no manual collapse
  * toggle and nothing is persisted. The content margin follows the same
  * width with the same timing, so the page glides with the bar.
  */
-export default function DashboardShell({
-  active,
-  children,
-}: {
-  active: ShellPage;
-  children: ReactNode;
-}) {
+export default function DashboardShell({ children }: { children: ReactNode }) {
   const [hovered, setHovered] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const pathname = usePathname() ?? "";
+  const active: ShellPage | null = PATH_TO_PAGE[pathname] ?? null;
 
   // Lock body scroll while the mobile drawer is open.
   useEffect(() => {
@@ -122,7 +143,17 @@ export default function DashboardShell({
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
-          {children}
+          {/* Content-only transition: keyed by pathname, so navigating
+              fades + rises the new content in (~220ms) while the sidebar
+              and topbar stay exactly where they are. */}
+          <motion.div
+            key={pathname}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.22, ease: "easeOut" }}
+          >
+            {children}
+          </motion.div>
         </main>
       </div>
     </div>

@@ -36,6 +36,9 @@ export interface SignupRecord {
   id: string;
   link_code: string | null;
   source: SignupSource;
+  /** The snippet's per-attempt id (29 Nov 2026): lets a failed classic-form
+   * signup be retracted again. Null for reports that did not send one. */
+  attempt_id: string | null;
   created_at: string;
 }
 
