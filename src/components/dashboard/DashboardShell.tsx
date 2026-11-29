@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Menu01Icon } from "hugeicons-react";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,7 @@ import DashboardSidebar from "./DashboardSidebar";
 export type ShellPage =
   | "home"
   | "analytics"
+  | "groups"
   | "settings"
   | "subscribe"
   | "donate"
@@ -25,13 +26,27 @@ export type ShellPage =
   | "taxes"
   | "chargebacks";
 
-const COLLAPSED_KEY = "signupsleuth-sidebar-collapsed";
+const EXPAND_TIMING = {
+  transitionDuration: "300ms",
+  transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+} as const;
+
+/** Collapse timing: a springy overshoot so the bar bounces and settles. */
+const COLLAPSE_TIMING = {
+  transitionDuration: "500ms",
+  transitionTimingFunction: "cubic-bezier(0.34, 1.56, 0.64, 1)",
+} as const;
 
 /**
- * Shared app shell for /dashboard, /analytics, /settings, /subscribe and
- * /donate: fixed left sidebar (collapsible on desktop, slide-over on
- * mobile) + a slim topbar with the command search, theme toggle, GitHub
- * stars button and profile menu.
+ * Shared app shell for /dashboard, /analytics, /groups, /settings,
+ * /subscribe and /donate: fixed left sidebar (icons-only 76px by
+ * default on desktop, expands to 240px on hover, slide-over on mobile)
+ * + a slim topbar with the command search, theme toggle, GitHub stars
+ * button and profile menu.
+ *
+ * Hover owns the sidebar state now — there is no manual collapse
+ * toggle and nothing is persisted. The content margin follows the same
+ * width with the same timing, so the page glides with the bar.
  */
 export default function DashboardShell({
   active,
@@ -40,28 +55,8 @@ export default function DashboardShell({
   active: ShellPage;
   children: ReactNode;
 }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-
-  useEffect(() => {
-    try {
-      setCollapsed(window.localStorage.getItem(COLLAPSED_KEY) === "1");
-    } catch {
-      // Storage unavailable; start expanded.
-    }
-  }, []);
-
-  const toggleCollapse = useCallback(() => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0");
-      } catch {
-        // Persistence is best-effort.
-      }
-      return next;
-    });
-  }, []);
 
   // Lock body scroll while the mobile drawer is open.
   useEffect(() => {
@@ -89,16 +84,17 @@ export default function DashboardShell({
 
       <DashboardSidebar
         active={active}
-        collapsed={collapsed}
+        expanded={hovered}
         mobileOpen={mobileOpen}
-        onToggleCollapse={toggleCollapse}
+        onHoverChange={setHovered}
         onCloseMobile={() => setMobileOpen(false)}
       />
 
       <div
+        style={hovered ? EXPAND_TIMING : COLLAPSE_TIMING}
         className={cn(
-          "flex min-h-screen flex-col transition-[margin] duration-300 ease-out",
-          collapsed ? "md:ml-[76px]" : "md:ml-60"
+          "flex min-h-screen flex-col transition-[margin]",
+          hovered ? "md:ml-60" : "md:ml-[76px]"
         )}
       >
         <header className="sticky top-0 z-40 border-b border-white/10 bg-[#101010]/85 backdrop-blur-md">

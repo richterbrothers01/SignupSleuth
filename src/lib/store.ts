@@ -50,6 +50,24 @@
  *   create index if not exists signups_link_code_idx on signups (link_code);
  *   create index if not exists clicks_link_code_idx on clicks (link_code);
  *
+ *   -- Link groups (29 Nov 2026): one group = one product / startup,
+ *   -- named by the user. Links carry a nullable group_id; deleting a
+ *   -- group ungroups its links (ON DELETE SET NULL) instead of deleting
+ *   -- them. Groups are per-user like links, and the API routes enforce
+ *   -- Clerk auth() + ownership on every group call.
+ *   create table if not exists groups (
+ *     id uuid primary key default gen_random_uuid(),
+ *     user_id text not null,
+ *     name text not null,
+ *     site text not null default '',
+ *     created_at timestamptz not null default now()
+ *   );
+ *   create index if not exists groups_user_idx on groups (user_id);
+ *   alter table public.links add column if not exists group_id uuid
+ *     references public.groups(id) on delete set null;
+ *   create index if not exists links_group_idx on links (group_id);
+ *   grant select, insert, update, delete on public.groups to service_role;
+ *
  *   -- Per-account settings (subdomain, signup pings). Keyed by Clerk
  *   -- user id, so a new account always starts from the defaults and
  *   -- never sees another account's settings. (28 Nov 2026: these used
@@ -72,17 +90,31 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
   Channel,
+  GroupRecord,
   LinkRecord,
   SignupRecord,
   SignupSource,
 } from "./types";
 
-export type { Channel, LinkRecord, SignupRecord, SignupSource } from "./types";
+export type {
+  Channel,
+  GroupRecord,
+  LinkRecord,
+  SignupRecord,
+  SignupSource,
+} from "./types";
 
 export interface CreateLinkInput {
   destination: string;
   name?: string;
   channel?: Channel;
+  /** The group (product) to put the link in. Null/undefined = Ungrouped. */
+  groupId?: string | null;
+}
+
+export interface CreateGroupInput {
+  name: string;
+  site?: string;
 }
 
 /** Per-account settings: subdomain + signup pings. Defaults for a new account. */
@@ -103,6 +135,19 @@ export interface Store {
   listLinks(userId: string): Promise<LinkRecord[]>;
   getLinkByCode(code: string): Promise<LinkRecord | null>;
   deleteLink(code: string, userId: string): Promise<boolean>;
+  /** Move a link into a group, or back to Ungrouped (groupId null). */
+  moveLink(
+    code: string,
+    groupId: string | null,
+    userId: string
+  ): Promise<LinkRecord | null>;
+  createGroup(
+    input: CreateGroupInput,
+    userId: string
+  ): Promise<GroupRecord>;
+  listGroups(userId: string): Promise<GroupRecord[]>;
+  /** Deletes the group only; its links become Ungrouped, never deleted. */
+  deleteGroup(id: string, userId: string): Promise<boolean>;
   recordClick(code: string): Promise<void>;
   recordSignup(
     code: string | null,
@@ -188,6 +233,15 @@ type LinkRow = {
   name: string;
   channel: string;
   user_id: string;
+  group_id: string | null;
+  created_at: string;
+};
+
+type GroupRow = {
+  id: string;
+  user_id: string;
+  name: string;
+  site: string;
   created_at: string;
 };
 
@@ -213,6 +267,17 @@ function toLinkRecord(row: LinkRow, clicks: number): LinkRecord {
     name: row.name,
     channel: (row.channel || "Other") as Channel,
     clicks,
+    group_id: row.group_id ?? null,
+    created_at: row.created_at,
+  };
+}
+
+function toGroupRecord(row: GroupRow, linkCount: number): GroupRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    site: row.site ?? "",
+    linkCount,
     created_at: row.created_at,
   };
 }
@@ -256,6 +321,20 @@ const supabaseStore: Store = {
   async createLink(input, userId) {
     const client = getSupabase();
     if (!client) throw new Error("Supabase is not configured.");
+    // A link may only join a group its owner owns. Attaching to someone
+    // else's group would leak the group's existence, so this is checked
+    // here, not just in the route.
+    let groupId: string | null = null;
+    if (input.groupId) {
+      const { data: group } = await client
+        .from("groups")
+        .select("id")
+        .eq("id", input.groupId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!group) throw new Error("That group does not exist.");
+      groupId = input.groupId;
+    }
     let code = randomCode();
     for (let attempt = 0; attempt < 5; attempt++) {
       const { data: existing } = await client
@@ -274,6 +353,7 @@ const supabaseStore: Store = {
         name: (input.name ?? "").trim(),
         channel: input.channel ?? "Other",
         user_id: userId,
+        group_id: groupId,
       })
       .select()
       .single();
@@ -281,6 +361,104 @@ const supabaseStore: Store = {
       throw new Error(error?.message ?? "Could not create link.");
     }
     return toLinkRecord(data as LinkRow, 0);
+  },
+
+  async moveLink(code, groupId, userId) {
+    const client = getSupabase();
+    if (!client) return null;
+    // Ownership first, on both sides: the link must be the caller's, and
+    // a target group must be the caller's too. A miss on either side
+    // returns null (the route answers 404), never revealing what exists.
+    const { data: owned } = await client
+      .from("links")
+      .select("id")
+      .eq("code", code)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (!owned) return null;
+    if (groupId) {
+      const { data: group } = await client
+        .from("groups")
+        .select("id")
+        .eq("id", groupId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!group) return null;
+    }
+    const { data, error } = await client
+      .from("links")
+      .update({ group_id: groupId })
+      .eq("code", code)
+      .eq("user_id", userId)
+      .select()
+      .single();
+    if (error || !data) return null;
+    const counts = await clickCounts(client, [code]);
+    return toLinkRecord(data as LinkRow, counts.get(code) ?? 0);
+  },
+
+  async createGroup(input, userId) {
+    const client = getSupabase();
+    if (!client) throw new Error("Supabase is not configured.");
+    const { data, error } = await client
+      .from("groups")
+      .insert({
+        user_id: userId,
+        name: input.name.trim(),
+        site: (input.site ?? "").trim(),
+      })
+      .select()
+      .single();
+    if (error || !data) {
+      throw new Error(error?.message ?? "Could not create group.");
+    }
+    return toGroupRecord(data as GroupRow, 0);
+  },
+
+  async listGroups(userId) {
+    const client = getSupabase();
+    if (!client) return [];
+    const { data, error } = await client
+      .from("groups")
+      .select("*")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: true });
+    if (error) throw new Error(error.message);
+    if (!data) return [];
+    const rows = data as GroupRow[];
+    const { data: linkRows } = await client
+      .from("links")
+      .select("group_id")
+      .eq("user_id", userId);
+    const counts = new Map<string, number>();
+    for (const r of (linkRows as { group_id: string | null }[] | null) ??
+      []) {
+      if (!r.group_id) continue;
+      counts.set(r.group_id, (counts.get(r.group_id) ?? 0) + 1);
+    }
+    return rows.map((r) => toGroupRecord(r, counts.get(r.id) ?? 0));
+  },
+
+  async deleteGroup(id, userId) {
+    const client = getSupabase();
+    if (!client) return false;
+    const { data: owned } = await client
+      .from("groups")
+      .select("id")
+      .eq("id", id)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (!owned) return false;
+    // The links.group_id foreign key is ON DELETE SET NULL, so the
+    // group's links survive as Ungrouped — only the group itself goes.
+    const { data, error } = await client
+      .from("groups")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", userId)
+      .select("id");
+    if (error) return false;
+    return Array.isArray(data) && data.length > 0;
   },
 
   async listLinks(userId) {
@@ -444,6 +622,7 @@ const supabaseStore: Store = {
 
 interface MemoryUserState {
   links: LinkRecord[];
+  groups: GroupRecord[];
   signups: SignupRecord[];
   settings: UserSettings;
   seeded: boolean;
@@ -463,6 +642,7 @@ function seedMemoryUser(state: MemoryUserState): void {
       name: "Reel 14",
       channel: "Instagram",
       clicks: 84,
+      group_id: null,
       created_at: minutesAgo(60 * 26),
     },
     {
@@ -472,6 +652,7 @@ function seedMemoryUser(state: MemoryUserState): void {
       name: "Post 22",
       channel: "X",
       clicks: 61,
+      group_id: null,
       created_at: minutesAgo(60 * 30),
     },
     {
@@ -481,6 +662,7 @@ function seedMemoryUser(state: MemoryUserState): void {
       name: "Reddit thread",
       channel: "Reddit",
       clicks: 47,
+      group_id: null,
       created_at: minutesAgo(60 * 34),
     },
     {
@@ -490,6 +672,7 @@ function seedMemoryUser(state: MemoryUserState): void {
       name: "Short 7",
       channel: "YouTube",
       clicks: 39,
+      group_id: null,
       created_at: minutesAgo(60 * 40),
     },
   ];
@@ -523,6 +706,7 @@ function getMemoryUser(userId: string): MemoryUserState {
   if (!state) {
     state = {
       links: [],
+      groups: [],
       signups: [],
       settings: { ...DEFAULT_SETTINGS },
       seeded: false,
@@ -544,6 +728,10 @@ function findMemoryLink(code: string): { userId: string; link: LinkRecord } | nu
 const memoryStore: Store = {
   async createLink(input, userId) {
     const state = getMemoryUser(userId);
+    if (input.groupId) {
+      const group = state.groups.find((g) => g.id === input.groupId);
+      if (!group) throw new Error("That group does not exist.");
+    }
     let code = randomCode();
     while (findMemoryLink(code)) {
       code = randomCode();
@@ -555,10 +743,56 @@ const memoryStore: Store = {
       name: (input.name ?? "").trim(),
       channel: input.channel ?? "Other",
       clicks: 0,
+      group_id: input.groupId ?? null,
       created_at: new Date().toISOString(),
     };
     state.links.unshift(link);
     return link;
+  },
+
+  async moveLink(code, groupId, userId) {
+    const state = getMemoryUser(userId);
+    const link = state.links.find((l) => l.code === code);
+    if (!link) return null;
+    if (groupId) {
+      const group = state.groups.find((g) => g.id === groupId);
+      if (!group) return null;
+    }
+    link.group_id = groupId;
+    return { ...link };
+  },
+
+  async createGroup(input, userId) {
+    const state = getMemoryUser(userId);
+    const group: GroupRecord = {
+      id: randomId(),
+      name: input.name.trim(),
+      site: (input.site ?? "").trim(),
+      linkCount: 0,
+      created_at: new Date().toISOString(),
+    };
+    state.groups.push(group);
+    return { ...group };
+  },
+
+  async listGroups(userId) {
+    const state = getMemoryUser(userId);
+    return state.groups.map((g) => ({
+      ...g,
+      linkCount: state.links.filter((l) => l.group_id === g.id).length,
+    }));
+  },
+
+  async deleteGroup(id, userId) {
+    const state = getMemoryUser(userId);
+    const index = state.groups.findIndex((g) => g.id === id);
+    if (index === -1) return false;
+    state.groups.splice(index, 1);
+    // The group's links survive as Ungrouped, never deleted.
+    for (const link of state.links) {
+      if (link.group_id === id) link.group_id = null;
+    }
+    return true;
   },
 
   async listLinks(userId) {

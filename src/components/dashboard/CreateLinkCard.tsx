@@ -16,11 +16,17 @@ interface CreatedLink {
 export default function CreateLinkCard({
   linksUsed,
   onCreated,
+  groupId,
+  defaultDestination,
 }: {
   linksUsed: number;
   onCreated: (link: LinkRecord, url: string) => void;
+  /** When set, the link is created inside this group. */
+  groupId?: string;
+  /** Prefilled destination, e.g. the group's site. Still editable. */
+  defaultDestination?: string;
 }) {
-  const [destination, setDestination] = useState("");
+  const [destination, setDestination] = useState(defaultDestination ?? "");
   const [name, setName] = useState("");
   const [channel, setChannel] = useState<Channel>("Instagram");
   const [error, setError] = useState("");
@@ -46,6 +52,7 @@ export default function CreateLinkCard({
           destination: destination.trim(),
           name: name.trim() || undefined,
           channel,
+          ...(groupId ? { groupId } : {}),
         }),
       });
       const data = await res.json();

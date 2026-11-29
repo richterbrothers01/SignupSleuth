@@ -17,6 +17,18 @@ export interface LinkRecord {
   name: string;
   channel: Channel;
   clicks: number;
+  /** The group (product) this link belongs to, or null for Ungrouped. */
+  group_id: string | null;
+  created_at: string;
+}
+
+/** A link group = one product / startup, named by the user. */
+export interface GroupRecord {
+  id: string;
+  name: string;
+  /** Default destination URL for links created inside the group. May be "". */
+  site: string;
+  linkCount: number;
   created_at: string;
 }
 

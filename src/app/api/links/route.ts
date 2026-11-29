@@ -122,17 +122,60 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { destination, name, channel } = body as {
+  const { destination, name, channel, groupId } = body as {
     destination?: unknown;
     name?: unknown;
     channel?: unknown;
+    groupId?: unknown;
   };
 
-  if (!isValidDestination(destination)) {
-    return NextResponse.json(
-      { error: "destination must be a real http or https URL." },
-      { status: 400 }
-    );
+  // Resolve the group first, when one is named: it must belong to the
+  // caller, and its site becomes the default destination when no
+  // destination is given.
+  let groupSite = "";
+  let groupIdValue: string | null = null;
+  if (groupId !== undefined) {
+    if (typeof groupId !== "string" || groupId.trim().length === 0) {
+      return NextResponse.json(
+        { error: "groupId must be a non-empty string." },
+        { status: 400 }
+      );
+    }
+    try {
+      const store = getStore();
+      const groups = await store.listGroups(userId);
+      const group = groups.find((g) => g.id === groupId.trim());
+      if (!group) {
+        return NextResponse.json(
+          { error: "No group exists with that id." },
+          { status: 404 }
+        );
+      }
+      groupIdValue = group.id;
+      groupSite = group.site;
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error:
+            err instanceof Error ? err.message : "Could not load groups.",
+        },
+        { status: 500 }
+      );
+    }
+  }
+
+  // No destination given inside a group? Fall back to the group's site.
+  let destinationValue =
+    typeof destination === "string" ? destination.trim() : "";
+  if (!isValidDestination(destinationValue)) {
+    if (groupIdValue && isValidDestination(groupSite)) {
+      destinationValue = groupSite.trim();
+    } else {
+      return NextResponse.json(
+        { error: "destination must be a real http or https URL." },
+        { status: 400 }
+      );
+    }
   }
 
   if (name !== undefined && typeof name !== "string") {
@@ -179,16 +222,17 @@ export async function POST(request: NextRequest) {
     // Verify the destination is a real, reachable web page before the
     // link is created. A dead or non-page URL is refused with a plain
     // reason, and no link is stored.
-    const check = await checkDestination(destination as string);
+    const check = await checkDestination(destinationValue);
     if (!check.ok) {
       return NextResponse.json({ error: check.error }, { status: 400 });
     }
 
     const link = await store.createLink(
       {
-        destination: (destination as string).trim(),
+        destination: destinationValue,
         name: typeof name === "string" ? name.trim() : undefined,
         channel: channelValue,
+        groupId: groupIdValue,
       },
       userId
     );
@@ -203,6 +247,76 @@ export async function POST(request: NextRequest) {
       {
         error:
           err instanceof Error ? err.message : "Could not create link.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * Move a link into a group, or back to Ungrouped (groupId: null).
+ * Ownership is checked on both the link and the target group; a miss
+ * on either side answers 404, never revealing what exists.
+ */
+export async function PATCH(request: NextRequest) {
+  const userId = await requireUserId();
+  if (!userId) {
+    return NextResponse.json(
+      { error: "You need to be signed in." },
+      { status: 401 }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Request body must be valid JSON." },
+      { status: 400 }
+    );
+  }
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json(
+      { error: "Request body must be an object." },
+      { status: 400 }
+    );
+  }
+
+  const { code, groupId } = body as { code?: unknown; groupId?: unknown };
+  if (typeof code !== "string" || code.trim().length === 0) {
+    return NextResponse.json(
+      { error: "code must be a non-empty string." },
+      { status: 400 }
+    );
+  }
+  if (groupId !== null && typeof groupId !== "string") {
+    return NextResponse.json(
+      { error: "groupId must be a string or null." },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const store = getStore();
+    const link = await store.moveLink(
+      code.trim(),
+      groupId === null ? null : (groupId as string).trim(),
+      userId
+    );
+    if (!link) {
+      return NextResponse.json(
+        { error: "No link exists with that code." },
+        { status: 404 }
+      );
+    }
+    return NextResponse.json({ link });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error ? err.message : "Could not move link.",
       },
       { status: 500 }
     );
