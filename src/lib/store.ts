@@ -2,12 +2,16 @@
  * SignupSleuth link + signup store.
  *
  * Two backends, one interface:
- *  (a) Supabase, when NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY
- *      are set. Uses the @supabase/supabase-js client.
- *  (b) In-memory fallback when those env vars are missing. DEV ONLY: data
- *      lives in this server process, resets on restart, and is never shared
- *      between deploys. The dashboard labels it "Demo data" until Supabase
- *      is connected, so nobody mistakes it for real persistence.
+ *  (a) Neon Postgres, when DATABASE_URL is set. Uses the
+ *      @neondatabase/serverless HTTP driver (neon() tagged-template SQL).
+ *      Neon was chosen over Supabase (24 Dec 2026) because its free plan
+ *      never pauses a project for inactivity: idle compute scales to
+ *      zero after 5 minutes and wakes on the next query, so there is no
+ *      dashboard restore step after a quiet week.
+ *  (b) In-memory fallback when DATABASE_URL is missing. DEV ONLY: data
+ *      lives in this server process, resets on restart, and is never
+ *      shared between deploys. The dashboard labels it "Demo data" until
+ *      Neon is connected, so nobody mistakes it for real persistence.
  *
  * Data isolation (28 Nov 2026): every link belongs to exactly one Clerk
  * user (links.user_id). Every read, write and delete is scoped by that
@@ -20,41 +24,7 @@
  * but shown to NOBODY — it cannot be tied to any account, so listing
  * it to any user would be a leak in the other direction.
  *
- * SQL for the Supabase tables (run in the Supabase SQL editor):
- *
- *   create table if not exists links (
- *     id uuid primary key default gen_random_uuid(),
- *     code text not null unique,
- *     destination text not null,
- *     name text not null default '',
- *     channel text not null default 'Other',
- *     user_id text not null,
- *     created_at timestamptz not null default now()
- *   );
- *   create index if not exists links_code_idx on links (code);
- *   create index if not exists links_user_idx on links (user_id);
- *
- *   create table if not exists signups (
- *     id uuid primary key default gen_random_uuid(),
- *     link_code text,
- *     source text not null default 'link',
- *     created_at timestamptz not null default now()
- *   );
- *
- *   create table if not exists clicks (
- *     id uuid primary key default gen_random_uuid(),
- *     link_code text not null,
- *     created_at timestamptz not null default now()
- *   );
- *
- *   create index if not exists signups_link_code_idx on signups (link_code);
- *   create index if not exists clicks_link_code_idx on clicks (link_code);
- *
- *   -- One-line snippet, auto-detect (29 Nov 2026): each snippet attempt
- *   -- carries a random attempt_id so a failed classic-form signup (page
- *   -- reloaded with an error) can be retracted again by code + attempt.
- *   alter table public.signups add column if not exists attempt_id text;
- *   create index if not exists signups_attempt_idx on signups (attempt_id);
+ * SQL for the Neon tables (run once in the Neon SQL editor):
  *
  *   -- Link groups (29 Nov 2026): one group = one product / startup,
  *   -- named by the user. Links carry a nullable group_id; deleting a
@@ -69,10 +39,40 @@
  *     created_at timestamptz not null default now()
  *   );
  *   create index if not exists groups_user_idx on groups (user_id);
- *   alter table public.links add column if not exists group_id uuid
- *     references public.groups(id) on delete set null;
+ *
+ *   create table if not exists links (
+ *     id uuid primary key default gen_random_uuid(),
+ *     code text not null unique,
+ *     destination text not null,
+ *     name text not null default '',
+ *     channel text not null default 'Other',
+ *     user_id text not null,
+ *     group_id uuid references groups(id) on delete set null,
+ *     created_at timestamptz not null default now()
+ *   );
+ *   create index if not exists links_code_idx on links (code);
+ *   create index if not exists links_user_idx on links (user_id);
  *   create index if not exists links_group_idx on links (group_id);
- *   grant select, insert, update, delete on public.groups to service_role;
+ *
+ *   -- One-line snippet, auto-detect (29 Nov 2026): each snippet attempt
+ *   -- carries a random attempt_id so a failed classic-form signup (page
+ *   -- reloaded with an error) can be retracted again by code + attempt.
+ *   create table if not exists signups (
+ *     id uuid primary key default gen_random_uuid(),
+ *     link_code text,
+ *     source text not null default 'link',
+ *     attempt_id text,
+ *     created_at timestamptz not null default now()
+ *   );
+ *   create index if not exists signups_link_code_idx on signups (link_code);
+ *   create index if not exists signups_attempt_idx on signups (attempt_id);
+ *
+ *   create table if not exists clicks (
+ *     id uuid primary key default gen_random_uuid(),
+ *     link_code text not null,
+ *     created_at timestamptz not null default now()
+ *   );
+ *   create index if not exists clicks_link_code_idx on clicks (link_code);
  *
  *   -- Per-account settings (subdomain, signup pings). Keyed by Clerk
  *   -- user id, so a new account always starts from the defaults and
@@ -87,13 +87,12 @@
  *     slack_ping boolean not null default false,
  *     updated_at timestamptz not null default now()
  *   );
- *   grant select, insert, update, delete on public.settings to service_role;
  *
  * Clicks are stored as one row per click in `clicks` so the count is real
  * and auditable; signups are one row per signup in `signups`.
  */
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import type {
   Channel,
   GroupRecord,
@@ -211,32 +210,28 @@ function minutesAgo(min: number): string {
   return new Date(Date.now() - min * 60_000).toISOString();
 }
 
-/** True when the Supabase backend is configured. False means dev-only demo mode. */
-export function isSupabaseConfigured(): boolean {
-  return Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL &&
-      process.env.SUPABASE_SERVICE_ROLE_KEY
-  );
+/** True when the Neon backend is configured. False means dev-only demo mode. */
+export function isNeonConfigured(): boolean {
+  return Boolean(process.env.DATABASE_URL);
 }
 
-let supabaseClient: SupabaseClient | null | undefined;
+type Sql = NeonQueryFunction<false, false>;
 
-function getSupabase(): SupabaseClient | null {
-  if (supabaseClient !== undefined) return supabaseClient;
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) {
-    supabaseClient = null;
+let neonClient: Sql | null | undefined;
+
+function getSql(): Sql | null {
+  if (neonClient !== undefined) return neonClient;
+  const url = process.env.DATABASE_URL;
+  if (!url) {
+    neonClient = null;
     return null;
   }
-  supabaseClient = createClient(url, key, {
-    auth: { persistSession: false },
-  });
-  return supabaseClient;
+  neonClient = neon(url);
+  return neonClient;
 }
 
 /* ------------------------------------------------------------------ */
-/* Supabase backend                                                    */
+/* Neon backend                                                        */
 /* ------------------------------------------------------------------ */
 
 type LinkRow = {
@@ -247,7 +242,7 @@ type LinkRow = {
   channel: string;
   user_id: string;
   group_id: string | null;
-  created_at: string;
+  created_at: string | Date;
 };
 
 type GroupRow = {
@@ -255,7 +250,7 @@ type GroupRow = {
   user_id: string;
   name: string;
   site: string;
-  created_at: string;
+  created_at: string | Date;
 };
 
 type SignupRow = {
@@ -263,7 +258,7 @@ type SignupRow = {
   link_code: string | null;
   source: string;
   attempt_id: string | null;
-  created_at: string;
+  created_at: string | Date;
 };
 
 type SettingsRow = {
@@ -272,6 +267,11 @@ type SettingsRow = {
   email_ping: boolean;
   slack_ping: boolean;
 };
+
+/** Neon may return timestamptz as a Date; callers always get an ISO string. */
+function toIso(value: string | Date): string {
+  return value instanceof Date ? value.toISOString() : value;
+}
 
 function toLinkRecord(row: LinkRow, clicks: number): LinkRecord {
   return {
@@ -282,7 +282,7 @@ function toLinkRecord(row: LinkRow, clicks: number): LinkRecord {
     channel: (row.channel || "Other") as Channel,
     clicks,
     group_id: row.group_id ?? null,
-    created_at: row.created_at,
+    created_at: toIso(row.created_at),
   };
 }
 
@@ -292,7 +292,7 @@ function toGroupRecord(row: GroupRow, linkCount: number): GroupRecord {
     name: row.name,
     site: row.site ?? "",
     linkCount,
-    created_at: row.created_at,
+    created_at: toIso(row.created_at),
   };
 }
 
@@ -302,7 +302,7 @@ function toSignupRecord(row: SignupRow): SignupRecord {
     link_code: row.link_code,
     source: row.source === "field" ? "field" : "link",
     attempt_id: row.attempt_id ?? null,
-    created_at: row.created_at,
+    created_at: toIso(row.created_at),
   };
 }
 
@@ -316,323 +316,358 @@ function toUserSettings(row: SettingsRow | null): UserSettings {
 }
 
 async function clickCounts(
-  client: SupabaseClient,
+  sql: Sql,
   codes: string[]
 ): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
   if (codes.length === 0) return counts;
-  const { data, error } = await client
-    .from("clicks")
-    .select("link_code")
-    .in("link_code", codes);
-  if (error || !data) return counts;
-  for (const row of data as { link_code: string }[]) {
-    counts.set(row.link_code, (counts.get(row.link_code) ?? 0) + 1);
+  try {
+    const rows = (await sql`
+      select link_code, count(*)::int as n
+      from clicks
+      where link_code = any(${codes})
+      group by link_code
+    `) as { link_code: string; n: number }[];
+    for (const row of rows) {
+      counts.set(row.link_code, row.n);
+    }
+  } catch {
+    // A failed count read shows 0 clicks rather than failing the list,
+    // matching the old backend's behaviour.
+    return counts;
   }
   return counts;
 }
 
-const supabaseStore: Store = {
+const neonStore: Store = {
   async createLink(input, userId) {
-    const client = getSupabase();
-    if (!client) throw new Error("Supabase is not configured.");
+    const sql = getSql();
+    if (!sql) throw new Error("Neon is not configured.");
     // A link may only join a group its owner owns. Attaching to someone
     // else's group would leak the group's existence, so this is checked
     // here, not just in the route.
     let groupId: string | null = null;
     if (input.groupId) {
-      const { data: group } = await client
-        .from("groups")
-        .select("id")
-        .eq("id", input.groupId)
-        .eq("user_id", userId)
-        .maybeSingle();
-      if (!group) throw new Error("That group does not exist.");
+      let group: unknown[] = [];
+      try {
+        group = await sql`
+          select id from groups
+          where id = ${input.groupId} and user_id = ${userId}
+        `;
+      } catch {
+        group = [];
+      }
+      if (group.length === 0) throw new Error("That group does not exist.");
       groupId = input.groupId;
     }
     let code = randomCode();
     for (let attempt = 0; attempt < 5; attempt++) {
-      const { data: existing } = await client
-        .from("links")
-        .select("id")
-        .eq("code", code)
-        .maybeSingle();
-      if (!existing) break;
+      const existing = await sql`
+        select id from links where code = ${code}
+      `;
+      if (existing.length === 0) break;
       code = randomCode();
     }
-    const { data, error } = await client
-      .from("links")
-      .insert({
-        code,
-        destination: input.destination.trim(),
-        name: (input.name ?? "").trim(),
-        channel: input.channel ?? "Other",
-        user_id: userId,
-        group_id: groupId,
-      })
-      .select()
-      .single();
-    if (error || !data) {
-      throw new Error(error?.message ?? "Could not create link.");
+    let rows: LinkRow[];
+    try {
+      rows = (await sql`
+        insert into links (code, destination, name, channel, user_id, group_id)
+        values (
+          ${code},
+          ${input.destination.trim()},
+          ${(input.name ?? "").trim()},
+          ${input.channel ?? "Other"},
+          ${userId},
+          ${groupId}
+        )
+        returning *
+      `) as LinkRow[];
+    } catch (error) {
+      throw new Error(
+        error instanceof Error ? error.message : "Could not create link."
+      );
     }
-    return toLinkRecord(data as LinkRow, 0);
+    if (rows.length === 0) throw new Error("Could not create link.");
+    return toLinkRecord(rows[0], 0);
   },
 
   async moveLink(code, groupId, userId) {
-    const client = getSupabase();
-    if (!client) return null;
+    const sql = getSql();
+    if (!sql) return null;
     // Ownership first, on both sides: the link must be the caller's, and
     // a target group must be the caller's too. A miss on either side
     // returns null (the route answers 404), never revealing what exists.
-    const { data: owned } = await client
-      .from("links")
-      .select("id")
-      .eq("code", code)
-      .eq("user_id", userId)
-      .maybeSingle();
-    if (!owned) return null;
-    if (groupId) {
-      const { data: group } = await client
-        .from("groups")
-        .select("id")
-        .eq("id", groupId)
-        .eq("user_id", userId)
-        .maybeSingle();
-      if (!group) return null;
+    try {
+      const owned = await sql`
+        select id from links
+        where code = ${code} and user_id = ${userId}
+      `;
+      if (owned.length === 0) return null;
+      if (groupId) {
+        const group = await sql`
+          select id from groups
+          where id = ${groupId} and user_id = ${userId}
+        `;
+        if (group.length === 0) return null;
+      }
+      const rows = (await sql`
+        update links set group_id = ${groupId}
+        where code = ${code} and user_id = ${userId}
+        returning *
+      `) as LinkRow[];
+      if (rows.length === 0) return null;
+      const counts = await clickCounts(sql, [code]);
+      return toLinkRecord(rows[0], counts.get(code) ?? 0);
+    } catch {
+      return null;
     }
-    const { data, error } = await client
-      .from("links")
-      .update({ group_id: groupId })
-      .eq("code", code)
-      .eq("user_id", userId)
-      .select()
-      .single();
-    if (error || !data) return null;
-    const counts = await clickCounts(client, [code]);
-    return toLinkRecord(data as LinkRow, counts.get(code) ?? 0);
   },
 
   async createGroup(input, userId) {
-    const client = getSupabase();
-    if (!client) throw new Error("Supabase is not configured.");
-    const { data, error } = await client
-      .from("groups")
-      .insert({
-        user_id: userId,
-        name: input.name.trim(),
-        site: (input.site ?? "").trim(),
-      })
-      .select()
-      .single();
-    if (error || !data) {
-      throw new Error(error?.message ?? "Could not create group.");
+    const sql = getSql();
+    if (!sql) throw new Error("Neon is not configured.");
+    let rows: GroupRow[];
+    try {
+      rows = (await sql`
+        insert into groups (user_id, name, site)
+        values (${userId}, ${input.name.trim()}, ${(input.site ?? "").trim()})
+        returning *
+      `) as GroupRow[];
+    } catch (error) {
+      throw new Error(
+        error instanceof Error ? error.message : "Could not create group."
+      );
     }
-    return toGroupRecord(data as GroupRow, 0);
+    if (rows.length === 0) throw new Error("Could not create group.");
+    return toGroupRecord(rows[0], 0);
   },
 
   async listGroups(userId) {
-    const client = getSupabase();
-    if (!client) return [];
-    const { data, error } = await client
-      .from("groups")
-      .select("*")
-      .eq("user_id", userId)
-      .order("created_at", { ascending: true });
-    if (error) throw new Error(error.message);
-    if (!data) return [];
-    const rows = data as GroupRow[];
-    const { data: linkRows } = await client
-      .from("links")
-      .select("group_id")
-      .eq("user_id", userId);
+    const sql = getSql();
+    if (!sql) return [];
+    // Throw on error: a failed read must surface as an error, never as a
+    // fake-empty list (see listLinks).
+    const rows = (await sql`
+      select * from groups
+      where user_id = ${userId}
+      order by created_at asc
+    `) as GroupRow[];
     const counts = new Map<string, number>();
-    for (const r of (linkRows as { group_id: string | null }[] | null) ??
-      []) {
-      if (!r.group_id) continue;
-      counts.set(r.group_id, (counts.get(r.group_id) ?? 0) + 1);
+    try {
+      const linkRows = (await sql`
+        select group_id from links where user_id = ${userId}
+      `) as { group_id: string | null }[];
+      for (const r of linkRows) {
+        if (!r.group_id) continue;
+        counts.set(r.group_id, (counts.get(r.group_id) ?? 0) + 1);
+      }
+    } catch {
+      // Counts fall back to 0, as before; the group list itself is real.
     }
     return rows.map((r) => toGroupRecord(r, counts.get(r.id) ?? 0));
   },
 
   async deleteGroup(id, userId) {
-    const client = getSupabase();
-    if (!client) return false;
-    const { data: owned } = await client
-      .from("groups")
-      .select("id")
-      .eq("id", id)
-      .eq("user_id", userId)
-      .maybeSingle();
-    if (!owned) return false;
-    // The links.group_id foreign key is ON DELETE SET NULL, so the
-    // group's links survive as Ungrouped — only the group itself goes.
-    const { data, error } = await client
-      .from("groups")
-      .delete()
-      .eq("id", id)
-      .eq("user_id", userId)
-      .select("id");
-    if (error) return false;
-    return Array.isArray(data) && data.length > 0;
+    const sql = getSql();
+    if (!sql) return false;
+    try {
+      const owned = await sql`
+        select id from groups
+        where id = ${id} and user_id = ${userId}
+      `;
+      if (owned.length === 0) return false;
+      // The links.group_id foreign key is ON DELETE SET NULL, so the
+      // group's links survive as Ungrouped — only the group itself goes.
+      const rows = await sql`
+        delete from groups
+        where id = ${id} and user_id = ${userId}
+        returning id
+      `;
+      return rows.length > 0;
+    } catch {
+      return false;
+    }
   },
 
   async listLinks(userId) {
-    const client = getSupabase();
-    if (!client) return [];
-    const { data, error } = await client
-      .from("links")
-      .select("*")
-      .eq("user_id", userId)
-      .order("created_at", { ascending: false });
+    const sql = getSql();
+    if (!sql) return [];
     // Throw on error: silently returning [] makes the dashboard show an
     // empty list when the database is actually unreachable, which hides
     // the real problem (this masked a missing table permission).
-    if (error) throw new Error(error.message);
-    if (!data) return [];
-    const rows = data as LinkRow[];
+    const rows = (await sql`
+      select * from links
+      where user_id = ${userId}
+      order by created_at desc
+    `) as LinkRow[];
     const counts = await clickCounts(
-      client,
+      sql,
       rows.map((r) => r.code)
     );
     return rows.map((r) => toLinkRecord(r, counts.get(r.code) ?? 0));
   },
 
   async getLinkByCode(code) {
-    const client = getSupabase();
-    if (!client) return null;
-    const { data, error } = await client
-      .from("links")
-      .select("*")
-      .eq("code", code)
-      .maybeSingle();
-    if (error || !data) return null;
-    const counts = await clickCounts(client, [code]);
-    return toLinkRecord(data as LinkRow, counts.get(code) ?? 0);
+    const sql = getSql();
+    if (!sql) return null;
+    try {
+      const rows = (await sql`
+        select * from links where code = ${code}
+      `) as LinkRow[];
+      if (rows.length === 0) return null;
+      const counts = await clickCounts(sql, [code]);
+      return toLinkRecord(rows[0], counts.get(code) ?? 0);
+    } catch {
+      return null;
+    }
   },
 
   async deleteLink(code, userId) {
-    const client = getSupabase();
-    if (!client) return false;
+    const sql = getSql();
+    if (!sql) return false;
     // Ownership first: only delete when this exact user owns this exact
     // code. A code owned by someone else returns false (the route
     // answers 404), never revealing that the link exists.
-    const { data: owned } = await client
-      .from("links")
-      .select("id")
-      .eq("code", code)
-      .eq("user_id", userId)
-      .maybeSingle();
-    if (!owned) return false;
+    let owned: unknown[];
+    try {
+      owned = await sql`
+        select id from links
+        where code = ${code} and user_id = ${userId}
+      `;
+    } catch {
+      return false;
+    }
+    if (owned.length === 0) return false;
     // Delete the link's clicks and signups first, then the link itself,
     // so deleting a link removes its history with it (as the privacy
     // policy promises).
-    await client.from("clicks").delete().eq("link_code", code);
-    await client.from("signups").delete().eq("link_code", code);
-    const { data, error } = await client
-      .from("links")
-      .delete()
-      .eq("code", code)
-      .eq("user_id", userId)
-      .select("id");
-    if (error) return false;
-    return Array.isArray(data) && data.length > 0;
+    try {
+      await sql`delete from clicks where link_code = ${code}`;
+    } catch {
+      // Best effort, as before: the link delete below still runs.
+    }
+    try {
+      await sql`delete from signups where link_code = ${code}`;
+    } catch {
+      // Best effort, as before: the link delete below still runs.
+    }
+    try {
+      const rows = await sql`
+        delete from links
+        where code = ${code} and user_id = ${userId}
+        returning id
+      `;
+      return rows.length > 0;
+    } catch {
+      return false;
+    }
   },
 
   async recordClick(code) {
-    const client = getSupabase();
-    if (!client) return;
-    await client.from("clicks").insert({ link_code: code });
+    const sql = getSql();
+    if (!sql) return;
+    try {
+      await sql`insert into clicks (link_code) values (${code})`;
+    } catch {
+      // A failed click record must never break the redirect.
+    }
   },
 
   async recordSignup(code, source, attemptId) {
-    const client = getSupabase();
-    if (!client) throw new Error("Supabase is not configured.");
-    const { data, error } = await client
-      .from("signups")
-      .insert({ link_code: code, source, attempt_id: attemptId ?? null })
-      .select()
-      .single();
-    if (error || !data) {
-      throw new Error(error?.message ?? "Could not record signup.");
+    const sql = getSql();
+    if (!sql) throw new Error("Neon is not configured.");
+    let rows: SignupRow[];
+    try {
+      rows = (await sql`
+        insert into signups (link_code, source, attempt_id)
+        values (${code}, ${source}, ${attemptId ?? null})
+        returning *
+      `) as SignupRow[];
+    } catch (error) {
+      throw new Error(
+        error instanceof Error ? error.message : "Could not record signup."
+      );
     }
-    return toSignupRecord(data as SignupRow);
+    if (rows.length === 0) throw new Error("Could not record signup.");
+    return toSignupRecord(rows[0]);
   },
 
   async retractSignup(code, attemptId) {
-    const client = getSupabase();
-    if (!client) return false;
+    const sql = getSql();
+    if (!sql) return false;
     // BOTH must match: a code alone never deletes anything.
-    const { data, error } = await client
-      .from("signups")
-      .delete()
-      .eq("link_code", code)
-      .eq("attempt_id", attemptId)
-      .select("id");
-    if (error) return false;
-    return Array.isArray(data) && data.length > 0;
+    try {
+      const rows = await sql`
+        delete from signups
+        where link_code = ${code} and attempt_id = ${attemptId}
+        returning id
+      `;
+      return rows.length > 0;
+    } catch {
+      return false;
+    }
   },
 
   async listSignups(userId) {
-    const client = getSupabase();
-    if (!client) return [];
+    const sql = getSql();
+    if (!sql) return [];
     // Scope through the links this user owns: fetch their codes first,
     // then only signups carrying one of those codes. A signup with a
     // NULL link_code belongs to no account, so it is never listed to
-    // anyone — `.in()` never matches NULL.
-    const { data: linkRows, error: linkError } = await client
-      .from("links")
-      .select("code")
-      .eq("user_id", userId);
-    if (linkError) throw new Error(linkError.message);
-    const codes = (linkRows as { code: string }[] | null ?? []).map(
-      (r) => r.code
-    );
-    if (codes.length === 0) return [];
-    const { data, error } = await client
-      .from("signups")
-      .select("*")
-      .in("link_code", codes)
-      .order("created_at", { ascending: false });
+    // anyone — `= any(...)` never matches NULL.
     // Throw on error: see listLinks above. A failed read must surface as
     // an error, never as a fake-empty list.
-    if (error) throw new Error(error.message);
-    if (!data) return [];
-    return (data as SignupRow[]).map(toSignupRecord);
+    const linkRows = (await sql`
+      select code from links where user_id = ${userId}
+    `) as { code: string }[];
+    const codes = linkRows.map((r) => r.code);
+    if (codes.length === 0) return [];
+    const rows = (await sql`
+      select * from signups
+      where link_code = any(${codes})
+      order by created_at desc
+    `) as SignupRow[];
+    return rows.map(toSignupRecord);
   },
 
   async getUserSettings(userId) {
-    const client = getSupabase();
-    if (!client) return { ...DEFAULT_SETTINGS };
-    const { data, error } = await client
-      .from("settings")
-      .select("*")
-      .eq("user_id", userId)
-      .maybeSingle();
-    if (error) throw new Error(error.message);
-    return toUserSettings(data as SettingsRow | null);
+    const sql = getSql();
+    if (!sql) return { ...DEFAULT_SETTINGS };
+    // Throw on error, never fake the defaults for a real account.
+    const rows = (await sql`
+      select * from settings where user_id = ${userId}
+    `) as SettingsRow[];
+    return toUserSettings(rows[0] ?? null);
   },
 
   async saveUserSettings(userId, settings) {
-    const client = getSupabase();
-    if (!client) throw new Error("Supabase is not configured.");
-    const { data, error } = await client
-      .from("settings")
-      .upsert(
-        {
-          user_id: userId,
-          subdomain: settings.subdomain.trim().toLowerCase(),
-          email_ping: settings.emailPing,
-          slack_ping: settings.slackPing,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id" }
-      )
-      .select()
-      .single();
-    if (error || !data) {
-      throw new Error(error?.message ?? "Could not save settings.");
+    const sql = getSql();
+    if (!sql) throw new Error("Neon is not configured.");
+    let rows: SettingsRow[];
+    try {
+      rows = (await sql`
+        insert into settings (user_id, subdomain, email_ping, slack_ping, updated_at)
+        values (
+          ${userId},
+          ${settings.subdomain.trim().toLowerCase()},
+          ${settings.emailPing},
+          ${settings.slackPing},
+          ${new Date().toISOString()}
+        )
+        on conflict (user_id) do update set
+          subdomain = excluded.subdomain,
+          email_ping = excluded.email_ping,
+          slack_ping = excluded.slack_ping,
+          updated_at = excluded.updated_at
+        returning *
+      `) as SettingsRow[];
+    } catch (error) {
+      throw new Error(
+        error instanceof Error ? error.message : "Could not save settings."
+      );
     }
-    return toUserSettings(data as SettingsRow);
+    if (rows.length === 0) throw new Error("Could not save settings.");
+    return toUserSettings(rows[0]);
   },
 };
 
@@ -641,12 +676,12 @@ const supabaseStore: Store = {
 /*                                                                     */
 /* Seeded once per user with honest demo data: the same five sample    */
 /* posts shown on the landing page, so the dashboard is useful before  */
-/* Supabase is connected. Every demo row is labelled demo in the UI.   */
+/* Neon is connected. Every demo row is labelled demo in the UI.   */
 /* Each user gets their OWN copy of the demo data, seeded on first     */
 /* access, so dev behaviour matches production isolation: one user     */
 /* creating or deleting a link never touches another user's data.      */
 /* Unknown (NULL-code) signups are recorded in a shared bucket that    */
-/* listSignups never returns, mirroring the Supabase backend.          */
+/* listSignups never returns, mirroring the Neon backend.          */
 /* ------------------------------------------------------------------ */
 
 interface MemoryUserState {
@@ -908,12 +943,12 @@ const memoryStore: Store = {
   },
 };
 
-/** The active store: Supabase when configured, otherwise the dev-only in-memory store. */
+/** The active store: Neon when configured, otherwise the dev-only in-memory store. */
 export function getStore(): Store {
-  return isSupabaseConfigured() ? supabaseStore : memoryStore;
+  return isNeonConfigured() ? neonStore : memoryStore;
 }
 
-/** True while the dashboard is running on demo data (Supabase not connected). */
+/** True while the dashboard is running on demo data (DATABASE_URL not set). */
 export function isDemoMode(): boolean {
-  return !isSupabaseConfigured();
+  return !isNeonConfigured();
 }

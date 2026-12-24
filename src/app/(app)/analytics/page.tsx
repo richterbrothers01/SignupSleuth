@@ -274,7 +274,7 @@ export default function AnalyticsPage() {
           transition={{ duration: 0.25, ease: "easeOut" }}
           className="mb-4 rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-xs leading-relaxed text-amber-200"
         >
-          Demo data: Supabase is not connected yet, so links and signups
+          Demo data: Neon is not connected yet, so links and signups
           shown here are sample data and reset when the server restarts.
         </motion.div>
       )}

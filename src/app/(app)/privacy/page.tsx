@@ -32,7 +32,7 @@ const SECTIONS: { heading: string; body: string[] }[] = [
     heading: "Third parties",
     body: [
       "Clerk handles sign in and accounts. It stores your account details on our behalf.",
-      "Supabase stores your links, clicks, and signups. It is the database behind the dashboard.",
+      "Neon stores your links, clicks, and signups. It is the database behind the dashboard.",
       "Resend sends emails, such as signup pings, only when you turn them on. No email is sent unless you ask for it.",
       "These providers only receive the data they need to do their job, and they are bound by their own privacy policies and by contract not to use your data for anything else.",
     ],
