@@ -27,6 +27,9 @@ export const metadata: Metadata = {
   title: SITE_TITLE,
   description: SITE_DESCRIPTION,
   applicationName: "SignupSleuth",
+  verification: {
+    google: "Kw43-R9e4rya-X1SGDGAohGql1ooMnrjq6y9lLMUN6o",
+  },
   alternates: {
     canonical: "/",
   },
