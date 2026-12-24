@@ -15,13 +15,93 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
 });
 
+const SITE_URL = "https://signupsleuth.vercel.app";
+const SITE_TITLE = "SignupSleuth | Know which post brought each signup";
+const SITE_DESCRIPTION =
+  "SignupSleuth gives every post its own link and shows you a plain list of which post brought each signup. No dashboard, no setup, no guessing.";
+
 export const metadata: Metadata = {
-  title: "SignupSleuth | Know which post brought each signup",
-  description:
-    "SignupSleuth gives every post its own link and shows you a plain list of which post brought each signup. No dashboard, no setup, no guessing.",
+  metadataBase: new URL(SITE_URL),
+  // No title template: legal pages already carry "| SignupSleuth" in
+  // their own titles, and a template would duplicate the brand.
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  applicationName: "SignupSleuth",
+  alternates: {
+    canonical: "/",
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
+  openGraph: {
+    type: "website",
+    siteName: "SignupSleuth",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    url: SITE_URL,
+    images: [{ url: "/logo-s-trail.svg", alt: "SignupSleuth logo" }],
+  },
+  twitter: {
+    card: "summary",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: ["/logo-s-trail.svg"],
+  },
   icons: {
     icon: "/logo-s-trail.svg",
   },
+};
+
+// Truthful structured data only: mirrors visible site copy (free plan
+// with 15 tracked links, Pro $9/mo — see landing pricing). No ratings,
+// reviews or claims the site does not make.
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${SITE_URL}/#organization`,
+      name: "SignupSleuth",
+      url: SITE_URL,
+      logo: `${SITE_URL}/logo-s-trail.svg`,
+      sameAs: ["https://github.com/richterbrothers01"],
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      name: "SignupSleuth",
+      url: SITE_URL,
+      publisher: { "@id": `${SITE_URL}/#organization` },
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": `${SITE_URL}/#app`,
+      name: "SignupSleuth",
+      url: SITE_URL,
+      applicationCategory: "BusinessApplication",
+      operatingSystem: "Web",
+      description: SITE_DESCRIPTION,
+      publisher: { "@id": `${SITE_URL}/#organization` },
+      offers: [
+        {
+          "@type": "Offer",
+          name: "Free",
+          price: "0",
+          priceCurrency: "USD",
+          description: "15 tracked links, 1 link per post.",
+        },
+        {
+          "@type": "Offer",
+          name: "Pro",
+          price: "9",
+          priceCurrency: "USD",
+          description:
+            "Unlimited tracked links, your own subdomain, signup ping per signup.",
+        },
+      ],
+    },
+  ],
 };
 
 // Runs before first paint: reads the saved theme so the page never flashes
@@ -53,6 +133,10 @@ export default function RootLayout({
     <html lang="en" data-theme="dark" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
       </head>
       <body
         className={`${inter.variable} ${jetbrainsMono.variable} bg-[#101010] font-sans text-white antialiased`}

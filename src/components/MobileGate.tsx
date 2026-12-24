@@ -46,6 +46,7 @@ export default function MobileGate() {
     <div
       role="dialog"
       aria-label="Mobile support not ready yet"
+      data-nosnippet
       className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#101010] px-6 text-center md:hidden"
     >
       <motion.div
@@ -55,9 +56,11 @@ export default function MobileGate() {
         className="flex flex-col items-center gap-4"
       >
         <LogoMark className="h-12 w-12" />
-        <h1 className="font-mono text-lg font-bold tracking-widest text-white uppercase">
+        {/* Not an h1: this overlay sits on every page, and a second h1
+            would compete with the page's real heading for crawlers. */}
+        <p className="font-mono text-lg font-bold tracking-widest text-white uppercase">
           Still in production for mobile devices
-        </h1>
+        </p>
         <p className="max-w-xs text-sm leading-relaxed text-white/50">
           SignupSleuth is made for desktop right now. Mobile support is
           coming.
