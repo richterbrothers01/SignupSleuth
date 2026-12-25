@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { inputClassName, labelClassName } from "@/components/auth/auth-shell";
 import {
   USERNAME_ALLOWED_RE,
+  USERNAME_MAX,
   USERNAME_RE,
 } from "@/lib/username";
 
@@ -12,8 +13,9 @@ export { USERNAME_ALLOWED_RE, USERNAME_RE } from "@/lib/username";
 /**
  * Username field with live availability checking.
  *
- * Rules: letters, numbers and underscores only. Spaces and special
- * characters are stripped as the user types, so they can never be entered.
+ * Rules: 3 to 20 characters, letters and numbers only. Spaces and
+ * special characters are stripped as the user types, so they can
+ * never be entered, and typing stops at 20 characters.
  * Once the name looks valid, the field asks the server whether it is taken
  * (debounced, stale requests cancelled) and, when it is taken, shows
  * available suggestions the user can tap to fill in.
@@ -88,9 +90,9 @@ export default function UsernameField({
   }, [value]);
 
   const handleChange = (raw: string) => {
-    // Strip anything that is not a letter, number or underscore, and cap
-    // the length, so an invalid username can never be typed in.
-    onChange(raw.replace(USERNAME_ALLOWED_RE, "").slice(0, 64));
+    // Strip anything that is not a letter or number, and cap at 20
+    // characters, so an invalid username can never be typed in.
+    onChange(raw.replace(USERNAME_ALLOWED_RE, "").slice(0, USERNAME_MAX));
   };
 
   return (
@@ -105,12 +107,13 @@ export default function UsernameField({
         onChange={(e) => handleChange(e.target.value)}
         placeholder={placeholder}
         autoComplete={autoComplete}
+        maxLength={USERNAME_MAX}
         spellCheck={false}
         className={inputClassName}
       />
       <p className="text-[12px] text-white/40">
-        Letters, numbers and underscores only, at least 3 characters, no
-        spaces.
+        3 to 20 characters, letters and numbers only. No spaces or
+        special characters.
       </p>
       {status === "checking" && (
         <p className="text-[12px] text-white/50">Checking…</p>

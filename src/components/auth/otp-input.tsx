@@ -12,7 +12,10 @@ import { useEffect, useRef, useState } from "react";
  * up, never down.
  *
  * The parent owns the code string; this component only renders it and
- * reports changes. It never verifies anything itself: verification
+ * reports changes. Entry is strictly sequential: the active box is
+ * always the next empty one, boxes cannot be clicked/tapped to choose
+ * a position, typing fills and auto-advances, backspace deletes and
+ * steps back. It never verifies anything itself: verification
  * happens only when the user taps the form's button. (Auto-verify used
  * to fire here and double-submit with the button, which tripped Clerk's
  * rate limit, so it was deleted.)
@@ -64,10 +67,19 @@ export default function OtpInput({
     inputRefs.current[clamped]?.focus();
   };
 
+  // The one box the user is "in": next empty slot, or the last slot
+  // when the code is full. There is no manual box selection.
+  const activeIndex = Math.min(value.length, length - 1);
+
+  // Auto-focus the active box when the OTP step appears, and again
+  // when the input re-enables after a verify attempt, so the user
+  // never has to tap a box to start typing.
   useEffect(() => {
-    if (autoFocus) focusSlot(0);
+    if (!autoFocus || disabled) return;
+    const id = window.requestAnimationFrame(() => focusSlot(activeIndex));
+    return () => window.cancelAnimationFrame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [autoFocus, disabled]);
 
   // Keep the rolling strips in sync with the code the parent owns.
   useEffect(() => {
@@ -176,12 +188,16 @@ export default function OtpInput({
     } else if (e.key === "Delete") {
       e.preventDefault();
       if (value[i]) setDigit(i, "");
-    } else if (e.key === "ArrowLeft") {
+    } else if (
+      e.key === "ArrowLeft" ||
+      e.key === "ArrowRight" ||
+      e.key === "ArrowUp" ||
+      e.key === "ArrowDown" ||
+      e.key === "Home" ||
+      e.key === "End"
+    ) {
+      // No manual cursor/box selection: entry is sequential only.
       e.preventDefault();
-      if (i > 0) focusSlot(i - 1);
-    } else if (e.key === "ArrowRight") {
-      e.preventDefault();
-      if (i < length - 1) focusSlot(i + 1);
     }
   };
 
@@ -210,9 +226,15 @@ export default function OtpInput({
 
   return (
     <div
-      className="flex w-full justify-center gap-2.5 sm:gap-3"
+      className="flex w-full select-none justify-center gap-2.5 sm:gap-3"
       role="group"
       aria-label="One-time code"
+      onMouseDown={(e) => {
+        // Tapping any box must not select that box; focus always goes
+        // to the next empty slot.
+        e.preventDefault();
+        if (!disabled) focusSlot(activeIndex);
+      }}
     >
       {Array.from({ length }, (_, i) => {
         const filled = Boolean(value[i]);
@@ -261,10 +283,14 @@ export default function OtpInput({
               onChange={(e) => handleChange(i, e.target.value)}
               onKeyDown={(e) => handleKeyDown(i, e)}
               onPaste={(e) => handlePaste(i, e)}
-              onFocus={() => setFocusIndex(i)}
+              tabIndex={i === activeIndex ? 0 : -1}
+              onFocus={() => {
+                setFocusIndex(i);
+                if (i !== activeIndex) focusSlot(activeIndex);
+              }}
               onBlur={() => setFocusIndex(-1)}
               aria-label={`Digit ${i + 1} of ${length}`}
-              className="absolute inset-0 h-full w-full cursor-pointer bg-transparent text-center text-transparent caret-transparent outline-none"
+              className="absolute inset-0 h-full w-full cursor-text bg-transparent text-center text-transparent caret-transparent outline-none"
             />
           </div>
         );

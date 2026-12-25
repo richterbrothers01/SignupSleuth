@@ -23,16 +23,18 @@ import {
  */
 
 function suggestionsFor(base: string): string[] {
+  // Letters/numbers only, 3-20 chars (see lib/username.ts): suffixes
+  // carry no underscores or other specials.
   const candidates = [
-    `${base}_1`,
-    `${base}_2`,
-    `${base}_3`,
     `${base}1`,
-    `${base}_x`,
-    `the_${base}`,
-    `${base}_hq`,
+    `${base}2`,
+    `${base}3`,
+    `${base}x`,
+    `the${base}`,
+    `${base}hq`,
     `${base}2026`,
-    `${base}_official`,
+    `${base}official`,
+    `${base}01`,
   ];
   return candidates.filter((c) => USERNAME_RE.test(c));
 }
@@ -49,7 +51,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         error:
-          "Username can only use letters, numbers and underscores, 3 to 64 characters.",
+          "Username must be 3 to 20 characters, letters and numbers only. No spaces or special characters.",
       },
       { status: 400 }
     );

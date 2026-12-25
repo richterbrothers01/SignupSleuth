@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { validatedUsername, normalizeUsername } = await import(
+const { validatedUsername, normalizeUsername, usernameError, nameError } = await import(
   "../src/lib/username.ts"
 );
 const { checkRateLimit, clientIp, throttleOnce } = await import(
@@ -21,6 +21,28 @@ test("username: confusables rejected, case normalized", () => {
   assert.equal(validatedUsername("ｘforge"), null); // fullwidth x
   assert.equal(validatedUsername("ab"), null);
   assert.equal(normalizeUsername("  XForge "), "xforge");
+});
+
+test("username/name: 3-20, letters/numbers only, no specials", () => {
+  assert.equal(validatedUsername("xforge"), "xforge");
+  assert.equal(validatedUsername("ab"), null); // too short
+  assert.equal(validatedUsername("a".repeat(20)), "a".repeat(20));
+  assert.equal(validatedUsername("a".repeat(21)), null); // too long
+  assert.equal(validatedUsername("x_forge"), null); // underscore is a special
+  assert.equal(validatedUsername("x-forge"), null);
+  assert.equal(validatedUsername("x.forge"), null);
+  assert.equal(validatedUsername("x forge"), null);
+  assert.equal(validatedUsername("xforge!"), null);
+  assert.equal(usernameError("abc123"), null);
+  assert.ok(usernameError("ab"));
+  assert.ok(usernameError("a".repeat(21)));
+  assert.ok(usernameError("bad_name"));
+  assert.equal(nameError("Tabsi"), null);
+  assert.equal(nameError("John Smith"), null);
+  assert.ok(nameError("Jo"));
+  assert.ok(nameError("a".repeat(21)));
+  assert.ok(nameError("John!"));
+  assert.ok(nameError("John_Smith"));
 });
 
 test("rate limiter: blocks after limit, IP precedence cf > xff", () => {

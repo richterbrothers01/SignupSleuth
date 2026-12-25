@@ -20,7 +20,15 @@ import PasswordRules, {
   passwordValid,
 } from "@/components/auth/password-rules";
 import PasswordStrength from "@/components/auth/password-strength";
-import { USERNAME_RE } from "@/lib/username";
+import {
+  NAME_ALLOWED_RE,
+  NAME_MAX,
+  nameError,
+  normalizeName,
+  usernameError,
+} from "@/lib/username";
+import { useStuckBusyReset } from "@/components/auth/use-stuck-busy";
+import { useOtpAttempts } from "@/components/auth/use-otp-attempts";
 import { friendlyClerkError, isClerkConfigured } from "@/lib/clerk";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -48,6 +56,10 @@ function SignupForm() {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  // Leaving the flow and coming back must never leave the button
+  // stuck on "Creating account..." / "Verifying...".
+  useStuckBusyReset(busy, () => setBusy(false));
+  const otpAttempts = useOtpAttempts("signupsleuth-otp-signup");
 
   // Email verification step, only shown when Clerk asks for it.
   const [needsVerification, setNeedsVerification] = useState(false);
@@ -130,7 +142,14 @@ function SignupForm() {
       return;
     }
     if (signUp.status === "missing_requirements" && signUp.emailAddress) {
-      if (signUp.firstName) setName(signUp.firstName);
+      if (signUp.firstName)
+        setName(
+          signUp.firstName
+            .replace(NAME_ALLOWED_RE, "")
+            .replace(/ {2,}/g, " ")
+            .trim()
+            .slice(0, NAME_MAX)
+        );
       setFinishMode(true);
       finishHandled.current = true;
     }
@@ -152,19 +171,24 @@ function SignupForm() {
     return true;
   };
 
+  // Name: strip specials as typed, cap at 20 characters.
+  const handleNameChange = (raw: string) => {
+    setName(raw.replace(NAME_ALLOWED_RE, "").replace(/ {2,}/g, " ").slice(0, NAME_MAX));
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setNote("");
-    if (name.trim().length < 2) {
-      setError("Tell us your name.");
+    const nameProblem = nameError(name);
+    if (nameProblem) {
+      setError(nameProblem);
       return;
     }
     const cleanUsername = username.trim();
-    if (!USERNAME_RE.test(cleanUsername)) {
-      setError(
-        "Username can only use letters, numbers and underscores, no spaces."
-      );
+    const usernameProblem = usernameError(cleanUsername);
+    if (usernameProblem) {
+      setError(usernameProblem);
       return;
     }
     if (usernameAvailable === false) {
@@ -190,7 +214,7 @@ function SignupForm() {
     setBusy(true);
     try {
       const { error: createError } = await signUp.create({
-        firstName: name.trim(),
+        firstName: normalizeName(name),
         username: cleanUsername,
         emailAddress: email.trim(),
         password,
@@ -233,6 +257,10 @@ function SignupForm() {
       setError("Enter the 6-digit code from your email.");
       return;
     }
+    if (!otpAttempts.recordAttempt()) {
+      setError(otpAttempts.lockMessage || "Too many tries. Try again after 1 minute.");
+      return;
+    }
     verifyingRef.current = true;
     setBusy(true);
     try {
@@ -245,6 +273,7 @@ function SignupForm() {
         return;
       }
       if (signUp.status === "complete") {
+        otpAttempts.resetAttempts();
         await finalizeAndGo();
       } else {
         setError("That code did not work. Check your email and try again.");
@@ -288,15 +317,15 @@ function SignupForm() {
     e.preventDefault();
     setError("");
     setNote("");
-    if (name.trim().length < 2) {
-      setError("Tell us your name.");
+    const nameProblem = nameError(name);
+    if (nameProblem) {
+      setError(nameProblem);
       return;
     }
     const cleanUsername = username.trim();
-    if (!USERNAME_RE.test(cleanUsername)) {
-      setError(
-        "Username can only use letters, numbers and underscores, no spaces."
-      );
+    const usernameProblem = usernameError(cleanUsername);
+    if (usernameProblem) {
+      setError(usernameProblem);
       return;
     }
     if (finishUsernameAvailable === false) {
@@ -312,7 +341,7 @@ function SignupForm() {
     setBusy(true);
     try {
       const { error: updateError } = await signUp.update({
-        firstName: name.trim(),
+        firstName: normalizeName(name),
         username: cleanUsername,
       });
       if (updateError) {
@@ -391,13 +420,18 @@ function SignupForm() {
                 value={code}
                 onChange={setCode}
                 onInvalidInput={shakeVerifyForm}
-                disabled={busy || !isLoaded}
+                disabled={busy || !isLoaded || otpAttempts.locked}
                 autoFocus
               />
               <p className="text-center text-[12px] text-white/40">
                 We sent a 6-digit code to {email.trim()}. Enter it, then
                 tap Verify and create account.
               </p>
+              {otpAttempts.locked && (
+                <p className="text-center text-[12px] font-medium text-red-300" role="alert">
+                  {otpAttempts.lockMessage}
+                </p>
+              )}
             </div>
           </AuthItem>
 
@@ -408,10 +442,14 @@ function SignupForm() {
             <div className="mt-2">
               <button
                 type="submit"
-                disabled={busy || !isLoaded}
+                disabled={busy || !isLoaded || otpAttempts.locked}
                 className="w-full rounded-md bg-[#A3FF12] py-3 text-[14px] font-medium text-[#101010] transition-all duration-200 hover:bg-[#8fe600] active:scale-[0.98] disabled:opacity-50"
               >
-                {busy ? "Verifying..." : "Verify and create account"}
+                {busy
+                  ? "Verifying..."
+                  : otpAttempts.locked
+                    ? `Try again after ${otpAttempts.secondsLeft}s`
+                    : "Verify and create account"}
               </button>
             </div>
           </AuthItem>
@@ -436,6 +474,7 @@ function SignupForm() {
             <button
               type="button"
               onClick={() => {
+                setBusy(false);
                 setNeedsVerification(false);
                 setCode("");
                 setError("");
@@ -471,9 +510,10 @@ function SignupForm() {
                 id="finish-name"
                 type="text"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => handleNameChange(e.target.value)}
                 placeholder="Your name"
                 autoComplete="name"
+                maxLength={NAME_MAX}
                 className={inputClassName}
               />
             </div>
@@ -509,6 +549,7 @@ function SignupForm() {
             <button
               type="button"
               onClick={() => {
+                setBusy(false);
                 setFinishMode(false);
                 setError("");
                 setNote("");
@@ -535,11 +576,16 @@ function SignupForm() {
               id="name"
               type="text"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => handleNameChange(e.target.value)}
               placeholder="Your name"
               autoComplete="name"
+              maxLength={NAME_MAX}
               className={inputClassName}
             />
+            <p className="text-[12px] text-white/40">
+              3 to 20 characters, letters and numbers only. No special
+              characters.
+            </p>
           </div>
         </AuthItem>
 

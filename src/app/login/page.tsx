@@ -20,6 +20,8 @@ import PasswordRules, {
 } from "@/components/auth/password-rules";
 import PasswordStrength from "@/components/auth/password-strength";
 import { friendlyClerkError, isClerkConfigured } from "@/lib/clerk";
+import { useStuckBusyReset } from "@/components/auth/use-stuck-busy";
+import { useOtpAttempts } from "@/components/auth/use-otp-attempts";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const REMEMBER_KEY = "signupsleuth-remember";
@@ -46,6 +48,11 @@ function LoginForm() {
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Leaving the sign-in menu/flow and coming back must never leave
+  // the button stuck on "Signing in...": reset on pageshow, focus,
+  // tab-visible, and after a 30s ceiling.
+  useStuckBusyReset(busy, () => setBusy(false));
+  const otpAttempts = useOtpAttempts("signupsleuth-otp-reset");
 
   // Forgot password flow: send a reset code, then code + new password.
   const [resetMode, setResetMode] = useState(false);
@@ -150,6 +157,9 @@ function LoginForm() {
     setError("");
     const id = identifier.trim();
     const isEmail = EMAIL_RE.test(id);
+    // Sign-in stays permissive (email or any existing username,
+    // including ones created under older rules); the strict 3-20
+    // letters/numbers rule gates signup creation only.
     const isUsername = id.length >= 2 && !/\s/.test(id);
     if (!isEmail && !isUsername) {
       setError("Enter a valid email or username.");
@@ -253,6 +263,10 @@ function LoginForm() {
       );
       return;
     }
+    if (!otpAttempts.recordAttempt()) {
+      setError(otpAttempts.lockMessage || "Too many tries. Try again after 1 minute.");
+      return;
+    }
     resettingRef.current = true;
     setBusy(true);
     try {
@@ -287,6 +301,7 @@ function LoginForm() {
         return;
       }
       if (signIn.status === "complete") {
+        otpAttempts.resetAttempts();
         await finalizeAndGo();
       } else {
         setError("That code did not work. Check your email and try again.");
@@ -304,6 +319,7 @@ function LoginForm() {
   };
 
   const backToSignIn = () => {
+    setBusy(false);
     setResetMode(false);
     setResetSent(false);
     setResetCode("");
@@ -366,12 +382,17 @@ function LoginForm() {
                     value={resetCode}
                     onChange={setResetCode}
                     onInvalidInput={shakeResetForm}
-                    disabled={busy || !isLoaded}
+                    disabled={busy || !isLoaded || otpAttempts.locked}
                     autoFocus
                   />
                   <p className="text-center text-[12px] text-white/40">
                     We sent a 6-digit code to {identifier.trim()}.
                   </p>
+                  {otpAttempts.locked && (
+                    <p className="text-center text-[12px] font-medium text-red-300" role="alert">
+                      {otpAttempts.lockMessage}
+                    </p>
+                  )}
                 </div>
               </AuthItem>
               <AuthItem>
@@ -402,14 +423,16 @@ function LoginForm() {
             <div className="mt-2">
               <button
                 type="submit"
-                disabled={busy || !isLoaded}
+                disabled={busy || !isLoaded || (resetSent && otpAttempts.locked)}
                 className="w-full rounded-md bg-[#A3FF12] py-3 text-[14px] font-medium text-[#101010] transition-all duration-200 hover:bg-[#8fe600] active:scale-[0.98] disabled:opacity-50"
               >
                 {busy
                   ? "Working..."
-                  : resetSent
-                    ? "Reset password and sign in"
-                    : "Send reset code"}
+                  : resetSent && otpAttempts.locked
+                    ? `Try again after ${otpAttempts.secondsLeft}s`
+                    : resetSent
+                      ? "Reset password and sign in"
+                      : "Send reset code"}
               </button>
             </div>
           </AuthItem>
@@ -497,6 +520,7 @@ function LoginForm() {
             <button
               type="button"
               onClick={() => {
+                setBusy(false);
                 setError("");
                 setResetNote("");
                 setResetMode(true);
