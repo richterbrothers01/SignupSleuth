@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useAuth, useSignIn } from "@clerk/nextjs";
+import { useAuth, useSignIn, useSignUp } from "@clerk/nextjs";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ViewIcon, ViewOffIcon } from "@hugeicons/core-free-icons";
 import AuthShell, {
@@ -34,6 +34,7 @@ type OAuthStrategy = "oauth_google" | "oauth_apple";
 function LoginForm() {
   const router = useRouter();
   const { signIn } = useSignIn();
+  const { signUp } = useSignUp();
   const { isLoaded, isSignedIn } = useAuth();
 
   const [identifier, setIdentifier] = useState("");
@@ -223,6 +224,11 @@ function LoginForm() {
       // sign-in/sign-up resource, and a leftover needs_identifier
       // attempt makes it resolve without starting OAuth (no redirect).
       await signIn.reset();
+      // A leftover incomplete sign-up attempt in this browser (e.g.
+      // "pick a username" step) interferes with sign-in OAuth: Clerk
+      // resolves sso() without starting the redirect. Clear it too.
+      // Signup OAuth works because it resets its own resource.
+      await signUp.reset();
       const { error: ssoError } = await signIn.sso({
         strategy,
         redirectUrl: "/dashboard",
@@ -255,10 +261,28 @@ function LoginForm() {
         window.location.assign(redirectURL.toString());
         return;
       }
+      // Fallback: create() with the OAuth strategy directly.
+      const { error: createError } = await signIn.create({
+        strategy,
+        redirectUrl: "/sso-callback",
+        actionCompleteRedirectUrl: "/dashboard",
+      });
+      const retryURL =
+        signIn.firstFactorVerification?.externalVerificationRedirectURL;
+      console.error(`[auth] ${provider} create fallback`, {
+        status: signIn.status,
+        verificationStatus: signIn.firstFactorVerification?.status,
+        hasRedirectURL: Boolean(retryURL),
+        createError,
+      });
+      if (retryURL) {
+        window.location.assign(retryURL.toString());
+        return;
+      }
       settled = true;
       window.clearTimeout(watchdog);
       setError(
-        `${provider} sign-in could not start. Try again, or use email and password.`
+        `${provider} sign-in could not start (status: ${signIn.status}, verification: ${signIn.firstFactorVerification?.status ?? "none"}${createError ? `, code: ${(createError as { code?: string }).code ?? "unknown"}` : ""}). Try again, or use email and password.`
       );
       setBusy(false);
     } catch (err) {
