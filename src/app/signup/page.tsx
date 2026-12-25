@@ -373,18 +373,54 @@ function SignupForm() {
     setError("");
     setNote("");
     setBusy(true);
+    const provider = strategy === "oauth_google" ? "Google" : "Apple";
+    // Absolute URLs: Clerk's dev instance validates the redirect origin,
+    // and a relative path can be rejected/hang silently on a new host
+    // (sign.upsleuth.workers.dev). Never sit stuck: if Clerk neither
+    // redirects nor errors within 15s, surface an error and reset.
+    const origin = window.location.origin;
+    let settled = false;
+    const watchdog = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      console.error(`[auth] ${provider} SSO did not redirect within 15s`);
+      setError(
+        `${provider} sign-in did not respond. Check your connection and try again, or use email and password.`
+      );
+      setBusy(false);
+    }, 15_000);
     try {
       const { error: ssoError } = await signUp.sso({
         strategy,
-        redirectUrl: "/dashboard",
-        redirectCallbackUrl: "/sso-callback",
+        redirectUrl: `${origin}/dashboard`,
+        redirectCallbackUrl: `${origin}/sso-callback`,
       });
+      if (settled) return;
       if (ssoError) {
+        settled = true;
+        window.clearTimeout(watchdog);
+        console.error(`[auth] ${provider} SSO error`, ssoError);
         setError(friendlyClerkError(ssoError));
         setBusy(false);
+        return;
       }
-      // On success the browser leaves for the provider, so no reset here.
+      // Success means the browser is leaving for the provider. If we are
+      // still here in 5s, the redirect was blocked: say so and reset
+      // instead of leaving "Signing in..." stuck forever.
+      window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        console.error(`[auth] ${provider} SSO returned but no redirect happened`);
+        setError(
+          `${provider} sign-in could not start. Try again, or use email and password.`
+        );
+        setBusy(false);
+      }, 5_000);
     } catch (err) {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(watchdog);
+      console.error(`[auth] ${provider} SSO threw`, err);
       setError(friendlyClerkError(err));
       setBusy(false);
     }
