@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "signupsleuth",
+  "main": ".open-next/worker.js",
+  "upload_source_maps": true,
+  "compatibility_date": "2026-12-25",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "observability": {
+    "enabled": true
+  }
+  // Secrets are NOT stored here. Set them in the Cloudflare dashboard
+  // (Workers & Pages -> signupsleuth -> Settings -> Variables and Secrets)
+  // or with `wrangler secret put <NAME>`:
+  //   NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+  //   CLERK_SECRET_KEY
+  //   DATABASE_URL
+}
