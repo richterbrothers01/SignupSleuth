@@ -12,7 +12,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * clears and the verify button re-enables.
  *
  * This is a client-side guard on top of Clerk's own server-side rate
- * limits, which still apply independently.
+ * limits, which still apply independently. Clerk usually exhausts a
+ * code after about 3 wrong tries; callers then use `lockFor(30)` so
+ * the user sees one 30-second countdown before a fresh code is sent.
  */
 
 const MAX_TRIES = 10;
@@ -127,6 +129,29 @@ export function useOtpAttempts(storageKey: string, onUnlock?: () => void) {
     return true;
   }, [storageKey, tick]);
 
+  /**
+   * Lock verification for a fixed number of seconds. Used when Clerk
+   * exhausts a code after about 3 wrong tries: one live countdown is
+   * shown, input/button stay disabled, and on expiry `onUnlock` sends
+   * a fresh code and clears the boxes.
+   */
+  const lockFor = useCallback(
+    (seconds: number) => {
+      if (!hydratedRef.current) {
+        stateRef.current = load(storageKey);
+        hydratedRef.current = true;
+      }
+      const state = stateRef.current;
+      state.lockedUntil = Math.max(
+        state.lockedUntil,
+        Date.now() + seconds * 1000
+      );
+      save(storageKey, state);
+      tick();
+    },
+    [storageKey, tick]
+  );
+
   /** Clear attempts after a successful verification. */
   const resetAttempts = useCallback(() => {
     stateRef.current = { attempts: [], lockedUntil: 0 };
@@ -138,6 +163,7 @@ export function useOtpAttempts(storageKey: string, onUnlock?: () => void) {
     locked: secondsLeft > 0,
     secondsLeft,
     recordAttempt,
+    lockFor,
     resetAttempts,
     lockMessage:
       secondsLeft > 0

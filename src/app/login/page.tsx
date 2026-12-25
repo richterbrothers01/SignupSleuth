@@ -385,17 +385,14 @@ function LoginForm() {
         });
       if (verifyError) {
         if (isVerificationExhausted(verifyError) || isRateLimited(verifyError)) {
-          otpAttempts.resetAttempts();
+          // Clerk exhausted this code (about 3 wrong tries). One
+          // message only: the 30-second countdown. Input and button
+          // stay disabled; on expiry a fresh code is auto-sent and
+          // the boxes clear (freshResetCodeAfterLock).
           setResetCode("");
-          const { error: sendError } =
-            await signIn.resetPasswordEmailCode.sendCode();
-          if (sendError) {
-            setError(friendlyClerkError(sendError));
-          } else {
-            setResetNote(
-              "That code expired after too many wrong tries. New code sent."
-            );
-          }
+          setError("");
+          setResetNote("");
+          otpAttempts.lockFor(30);
           return;
         }
         setError(friendlyClerkError(verifyError));
@@ -421,15 +418,10 @@ function LoginForm() {
       }
     } catch (err) {
       if (isVerificationExhausted(err) || isRateLimited(err)) {
-        otpAttempts.resetAttempts();
         setResetCode("");
-        const { error: sendError } =
-          await signIn.resetPasswordEmailCode.sendCode();
-        if (sendError) setError(friendlyClerkError(sendError));
-        else
-          setResetNote(
-            "That code expired after too many wrong tries. New code sent."
-          );
+        setError("");
+        setResetNote("");
+        otpAttempts.lockFor(30);
       } else {
         setError(friendlyClerkError(err));
       }
@@ -538,7 +530,7 @@ function LoginForm() {
           )}
 
           {!(resetSent && otpAttempts.locked) && errorBox}
-          {noteBox}
+          {!(resetSent && otpAttempts.locked) && noteBox}
 
           <AuthItem>
             <div className="mt-2">

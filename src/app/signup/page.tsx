@@ -297,19 +297,14 @@ function SignupForm() {
         });
       if (verifyError) {
         if (isVerificationExhausted(verifyError) || isRateLimited(verifyError)) {
-          // Dead verification: fresh code + cleared attempts so the
-          // next try can actually succeed.
-          otpAttempts.resetAttempts();
+          // Clerk exhausted this code (about 3 wrong tries). One
+          // message only: the 30-second countdown. Input and button
+          // stay disabled; on expiry a fresh code is auto-sent and
+          // the boxes clear (freshCodeAfterLock).
           setCode("");
-          const { error: sendError } =
-            await signUp.verifications.sendEmailCode();
-          if (sendError) {
-            setError(friendlyClerkError(sendError));
-          } else {
-            setNote(
-              "That code expired after too many wrong tries. New code sent."
-            );
-          }
+          setError("");
+          setNote("");
+          otpAttempts.lockFor(30);
           return;
         }
         setError(friendlyClerkError(verifyError));
@@ -323,15 +318,10 @@ function SignupForm() {
       }
     } catch (err) {
       if (isVerificationExhausted(err) || isRateLimited(err)) {
-        otpAttempts.resetAttempts();
         setCode("");
-        const { error: sendError } =
-          await signUp.verifications.sendEmailCode();
-        if (sendError) setError(friendlyClerkError(sendError));
-        else
-          setNote(
-            "That code expired after too many wrong tries. New code sent."
-          );
+        setError("");
+        setNote("");
+        otpAttempts.lockFor(30);
       } else {
         setError(friendlyClerkError(err));
       }
@@ -543,7 +533,7 @@ function SignupForm() {
           </AuthItem>
 
           {!otpAttempts.locked && errorBox}
-          {noteBox}
+          {!otpAttempts.locked && noteBox}
 
           <AuthItem>
             <div className="mt-2">
@@ -568,7 +558,7 @@ function SignupForm() {
             <button
               type="button"
               onClick={() => void resendCode()}
-              disabled={busy || !isLoaded}
+              disabled={busy || !isLoaded || otpAttempts.locked}
               className="font-semibold text-white underline decoration-white/60 underline-offset-4 transition-colors duration-200 hover:text-primary hover:decoration-primary disabled:opacity-50"
             >
               Resend code
