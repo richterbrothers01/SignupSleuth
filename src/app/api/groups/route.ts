@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { getStore } from "@/lib/store";
 import { isValidDestination } from "@/lib/types";
+import { apiError, logApiError } from "@/lib/api-log";
 
 /**
  * Link groups: one group = one product / startup, named by the user.
@@ -12,8 +13,15 @@ import { isValidDestination } from "@/lib/types";
  * only, across all groups.
  */
 async function requireUserId(): Promise<string | null> {
-  const { userId } = await auth();
-  return userId;
+  try {
+    const { userId } = await auth();
+    return userId;
+  } catch (err) {
+    // Auth backend misconfigured/unreachable: fail closed (401), log
+    // the real cause, never leak it to the client.
+    logApiError("auth", err);
+    return null;
+  }
 }
 
 function unauthorized() {
@@ -31,10 +39,7 @@ export async function GET() {
     const groups = await store.listGroups(userId);
     return NextResponse.json({ groups });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Could not load groups." },
-      { status: 500 }
-    );
+    return apiError("GET /api/groups", err, "Could not load groups.");
   }
 }
 
@@ -59,6 +64,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Whitelist: only name + site are read. Extra fields (role, plan,
+  // admin, userId, __proto__, …) are ignored, never merged.
   const { name, site } = body as { name?: unknown; site?: unknown };
 
   if (typeof name !== "string" || name.trim().length === 0) {
@@ -101,13 +108,7 @@ export async function POST(request: NextRequest) {
     );
     return NextResponse.json({ group }, { status: 201 });
   } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : "Could not create group.",
-      },
-      { status: 500 }
-    );
+    return apiError("POST /api/groups", err, "Could not create group.");
   }
 }
 
@@ -132,6 +133,7 @@ export async function DELETE(request: NextRequest) {
     );
   }
 
+  // Whitelist: only `id` is read; anything else is ignored.
   const { id } = body as { id?: unknown };
   if (typeof id !== "string" || id.trim().length === 0) {
     return NextResponse.json(
@@ -152,12 +154,6 @@ export async function DELETE(request: NextRequest) {
     }
     return NextResponse.json({ deleted: true, id: id.trim() });
   } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : "Could not delete group.",
-      },
-      { status: 500 }
-    );
+    return apiError("DELETE /api/groups", err, "Could not delete group.");
   }
 }

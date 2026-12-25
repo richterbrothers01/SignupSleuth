@@ -3,6 +3,8 @@ import { auth } from "@clerk/nextjs/server";
 import { getStore, isDemoMode } from "@/lib/store";
 import { checkDestination } from "@/lib/url-check";
 import { SHORT_LINK_HOST } from "@/lib/short-link";
+import { apiError, logApiError } from "@/lib/api-log";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
   FREE_LINK_LIMIT,
   isValidChannel,
@@ -18,8 +20,15 @@ import {
  * account's links to any caller.)
  */
 async function requireUserId(): Promise<string | null> {
-  const { userId } = await auth();
-  return userId;
+  try {
+    const { userId } = await auth();
+    return userId;
+  } catch (err) {
+    // Auth backend misconfigured/unreachable: fail closed (401), log
+    // the real cause, never leak it to the client.
+    logApiError("auth", err);
+    return null;
+  }
 }
 
 export async function GET() {
@@ -36,11 +45,9 @@ export async function GET() {
     return NextResponse.json({ links, demo: isDemoMode() });
   } catch (err) {
     // Return JSON, never an empty 500: the dashboard shows this message
-    // instead of pretending the list is empty.
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Could not load links." },
-      { status: 500 }
-    );
+    // instead of pretending the list is empty. Generic message only —
+    // the raw error is logged server-side, never sent to the client.
+    return apiError("GET /api/links", err, "Could not load links.");
   }
 }
 
@@ -70,6 +77,8 @@ export async function DELETE(request: NextRequest) {
     );
   }
 
+  // Whitelist: only `code` is read. Extra fields (role, plan, admin,
+  // __proto__, …) are ignored, never merged into an object.
   const { code } = body as { code?: unknown };
   if (typeof code !== "string" || code.trim().length === 0) {
     return NextResponse.json(
@@ -89,10 +98,7 @@ export async function DELETE(request: NextRequest) {
     }
     return NextResponse.json({ deleted: true, code: code.trim() });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Could not delete link." },
-      { status: 500 }
-    );
+    return apiError("DELETE /api/links", err, "Could not delete link.");
   }
 }
 
@@ -122,6 +128,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Whitelist: only these four fields are read. Extra fields (role,
+  // plan, admin, userId, __proto__, …) are ignored, never merged.
   const { destination, name, channel, groupId } = body as {
     destination?: unknown;
     name?: unknown;
@@ -154,13 +162,7 @@ export async function POST(request: NextRequest) {
       groupIdValue = group.id;
       groupSite = group.site;
     } catch (err) {
-      return NextResponse.json(
-        {
-          error:
-            err instanceof Error ? err.message : "Could not load groups.",
-        },
-        { status: 500 }
-      );
+      return apiError("POST /api/links (load groups)", err, "Could not load groups.");
     }
   }
 
@@ -219,6 +221,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Destination checks make this server fetch an arbitrary URL, so
+    // they are rate-limited per user (SSRF/abuse dampening; in-memory
+    // per-isolate, see rate-limit.ts).
+    const destCheck = checkRateLimit(`dest-check:user:${userId}`, 20, 60_000);
+    if (!destCheck.allowed) {
+      return rateLimitResponse(destCheck.retryAfterSeconds);
+    }
+
     // Verify the destination is a real, reachable web page before the
     // link is created. A dead or non-page URL is refused with a plain
     // reason, and no link is stored.
@@ -243,13 +253,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : "Could not create link.",
-      },
-      { status: 500 }
-    );
+    return apiError("POST /api/links", err, "Could not create link.");
   }
 }
 
@@ -284,6 +288,7 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
+  // Whitelist: only code + groupId are read; anything else is ignored.
   const { code, groupId } = body as { code?: unknown; groupId?: unknown };
   if (typeof code !== "string" || code.trim().length === 0) {
     return NextResponse.json(
@@ -313,12 +318,6 @@ export async function PATCH(request: NextRequest) {
     }
     return NextResponse.json({ link });
   } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : "Could not move link.",
-      },
-      { status: 500 }
-    );
+    return apiError("PATCH /api/links", err, "Could not move link.");
   }
 }

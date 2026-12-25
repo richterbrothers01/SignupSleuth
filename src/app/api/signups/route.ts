@@ -1,6 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@clerk/nextjs/server";
-import { getStore, isDemoMode } from "@/lib/store";
+import { ATTEMPT_ID_RE, getStore, isDemoMode } from "@/lib/store";
+import { apiError } from "@/lib/api-log";
+import {
+  checkRateLimit,
+  clientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 import type { SignupSource } from "@/lib/types";
 
 // The public snippet (public/snippet.js) POSTs here from ANY site's signup
@@ -15,7 +21,7 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type",
 };
 
-function cors(res: NextResponse): NextResponse {
+function cors(res: Response): Response {
   for (const [key, value] of Object.entries(CORS_HEADERS)) {
     res.headers.set(key, value);
   }
@@ -27,36 +33,60 @@ export async function OPTIONS() {
   return cors(new NextResponse(null, { status: 204 }));
 }
 
+const MINUTE = 60_000;
+
 /**
  * Reading signups requires a Clerk session. No session → 401, no data.
  * The list is scoped to the caller's own links (see store.listSignups).
  * POST stays public: the snippet on other people's sites calls it with
  * no session, and it only records a signup against an existing code.
+ *
+ * Pagination: ?limit= (default 200, max 1000) and ?offset= (default 0),
+ * newest first. The response shape is unchanged ({ signups, demo }) so
+ * existing dashboard/analytics/groups consumers keep working; the full
+ * total rides in the X-Total-Count header. NOTE: consumers that fetch
+ * without params now see only the newest 200 — pass ?limit=1000 for a
+ * wider window.
  */
-export async function GET() {
-  const { userId } = await auth();
-  if (!userId) {
-    return NextResponse.json(
-      { error: "You need to be signed in." },
-      { status: 401 }
-    );
-  }
+export async function GET(request: NextRequest) {
   try {
+    const { userId } = await auth();
+    if (!userId) {
+      return NextResponse.json(
+        { error: "You need to be signed in." },
+        { status: 401 }
+      );
+    }
+    const params = request.nextUrl.searchParams;
+    const rawLimit = Number.parseInt(params.get("limit") ?? "", 10);
+    const rawOffset = Number.parseInt(params.get("offset") ?? "", 10);
+    const limit = Number.isNaN(rawLimit)
+      ? 200
+      : Math.min(1000, Math.max(1, rawLimit));
+    const offset = Number.isNaN(rawOffset) ? 0 : Math.max(0, rawOffset);
+
     const store = getStore();
-    const signups = await store.listSignups(userId);
-    return NextResponse.json({ signups, demo: isDemoMode() });
+    const [signups, total] = await Promise.all([
+      store.listSignups(userId, { limit, offset }),
+      store.countSignups(userId),
+    ]);
+    const res = NextResponse.json({ signups, demo: isDemoMode() });
+    res.headers.set("X-Total-Count", String(total));
+    res.headers.set("X-Limit", String(limit));
+    res.headers.set("X-Offset", String(offset));
+    return res;
   } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : "Could not load signups.",
-      },
-      { status: 500 }
-    );
+    return apiError("GET /api/signups", err, "Could not load signups.");
   }
 }
 
 export async function POST(request: NextRequest) {
+  const ip = clientIp(request);
+  // Per-IP cap first, before parsing: shed floods cheaply. (In-memory,
+  // per-isolate — see rate-limit.ts for the honest limits.)
+  const perIp = checkRateLimit(`signups:ip:${ip}`, 30, MINUTE);
+  if (!perIp.allowed) return cors(rateLimitResponse(perIp.retryAfterSeconds));
+
   let body: unknown;
   try {
     body = await request.json();
@@ -78,6 +108,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Whitelist: only these three fields are ever read. Anything else in
+  // the body (role, plan, admin, __proto__, …) is ignored — never merged
+  // into an object, so no mass-assignment or prototype pollution.
   const { code, source, attemptId } = body as {
     code?: unknown;
     source?: unknown;
@@ -86,9 +119,10 @@ export async function POST(request: NextRequest) {
 
   const sourceValue: SignupSource = source === "field" ? "field" : "link";
   // The snippet's per-attempt id: optional, unguessable, only ever used
-  // to retract this one row again. A bad value is ignored, never stored.
+  // to dedupe/retract this one row. Must be UUID-shaped; a bad value is
+  // ignored (recorded as null), never stored.
   const attemptValue =
-    typeof attemptId === "string" && attemptId.trim().length > 0 && attemptId.length <= 128
+    typeof attemptId === "string" && ATTEMPT_ID_RE.test(attemptId.trim())
       ? attemptId.trim()
       : null;
 
@@ -106,6 +140,19 @@ export async function POST(request: NextRequest) {
         );
       }
       linkCode = link.code;
+      // Per-code cap: one viral (or attacked) link cannot flood the
+      // table even from many IPs.
+      const perCode = checkRateLimit(`signups:code:${linkCode}`, 120, MINUTE);
+      if (!perCode.allowed) {
+        return cors(rateLimitResponse(perCode.retryAfterSeconds));
+      }
+    } else {
+      // Unknown-source bucket (NULL code): shown to nobody and the
+      // easiest to abuse, so it gets a much stricter per-IP cap.
+      const unknown = checkRateLimit(`signups:unknown:${ip}`, 5, MINUTE);
+      if (!unknown.allowed) {
+        return cors(rateLimitResponse(unknown.retryAfterSeconds));
+      }
     }
 
     const store = getStore();
@@ -113,13 +160,7 @@ export async function POST(request: NextRequest) {
     return cors(NextResponse.json({ signup }, { status: 201 }));
   } catch (err) {
     return cors(
-      NextResponse.json(
-        {
-          error:
-            err instanceof Error ? err.message : "Could not record signup.",
-        },
-        { status: 500 }
-      )
+      apiError("POST /api/signups", err, "Could not record signup.")
     );
   }
 }

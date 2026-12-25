@@ -1,0 +1,108 @@
+// Integration/unit tests for the 26 Dec 2026 hardening pass.
+// Run: npm test  (node:test + type stripping, no extra deps)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+const { validatedUsername, normalizeUsername } = await import(
+  "../src/lib/username.ts"
+);
+const { checkRateLimit, clientIp, throttleOnce } = await import(
+  "../src/lib/rate-limit.ts"
+);
+const { checkDestination } = await import("../src/lib/url-check.ts");
+const { randomCode, getStore, ATTEMPT_ID_RE } = await import(
+  "../src/lib/store.ts"
+);
+
+test("username: confusables rejected, case normalized", () => {
+  assert.equal(validatedUsername("xforge"), "xforge");
+  assert.equal(validatedUsername("XFORGE"), "xforge");
+  assert.equal(validatedUsername("xfоrge"), null); // Cyrillic o
+  assert.equal(validatedUsername("ｘforge"), null); // fullwidth x
+  assert.equal(validatedUsername("ab"), null);
+  assert.equal(normalizeUsername("  XForge "), "xforge");
+});
+
+test("rate limiter: blocks after limit, IP precedence cf > xff", () => {
+  const key = "test:" + Math.random();
+  assert.equal(checkRateLimit(key, 2, 60_000).allowed, true);
+  assert.equal(checkRateLimit(key, 2, 60_000).allowed, true);
+  const blocked = checkRateLimit(key, 2, 60_000);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSeconds >= 1);
+
+  const req = (h) => ({ headers: new Headers(h) });
+  assert.equal(
+    clientIp(req({ "cf-connecting-ip": "1.2.3.4", "x-forwarded-for": "9.9.9.9" })),
+    "1.2.3.4",
+  );
+  assert.equal(clientIp(req({ "x-forwarded-for": "9.9.9.9, 8.8.8.8" })), "9.9.9.9");
+  assert.equal(clientIp(req({})), "unknown");
+});
+
+test("click throttle: second hit inside window throttled", () => {
+  const key = "click:" + Math.random();
+  assert.equal(throttleOnce(key, 10_000), true);
+  assert.equal(throttleOnce(key, 10_000), false);
+});
+
+test("SSRF: private/encoded hosts rejected without fetch", async () => {
+  const bad = [
+    "http://127.0.0.1/",
+    "http://2130706433/",
+    "http://0x7f000001/",
+    "http://0177.0.0.1/",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://10.0.0.1/",
+    "http://192.168.1.1/",
+    "http://[::1]/",
+    "http://[fd00::1]/",
+    "http://[fe80::1]/",
+    "http://localhost/",
+    "file:///etc/passwd",
+    "javascript:alert(1)",
+  ];
+  for (const url of bad) {
+    const r = await checkDestination(url);
+    assert.equal(r.ok, false, url + " should be rejected");
+  }
+});
+
+test("short codes: word-6digits format, high uniqueness", () => {
+  const seen = new Set();
+  for (let i = 0; i < 2000; i++) {
+    const code = randomCode();
+    assert.match(code, /^[a-z]+-\d{6}$/);
+    seen.add(code);
+  }
+  assert.ok(seen.size > 1990, "codes should be near-unique");
+});
+
+test("attemptId format: UUID only", () => {
+  assert.ok(ATTEMPT_ID_RE.test(crypto.randomUUID()));
+  assert.ok(!ATTEMPT_ID_RE.test("../../etc/passwd"));
+  assert.ok(!ATTEMPT_ID_RE.test("short"));
+});
+
+test("store ownership + dedupe + wipe (in-memory backend)", async () => {
+  delete process.env.DATABASE_URL;
+  const store = getStore();
+  const a = await store.createLink(
+    { destination: "https://example.com", name: "A", channel: "Other" },
+    "user-a",
+  );
+  // Other user cannot see/delete A's link (IDOR guard)
+  const bLinks = await store.listLinks("user-b");
+  assert.ok(!bLinks.some((l) => l.code === a.code));
+  // Dedupe: same attemptId recorded once
+  const attemptId = crypto.randomUUID();
+  await store.recordSignup(a.code, "link", attemptId);
+  await store.recordSignup(a.code, "link", attemptId);
+  const signups = await store.listSignups("user-a", { limit: 1000, offset: 0 });
+  const rows = Array.isArray(signups) ? signups : signups.signups;
+  assert.equal(rows.filter((s) => s.attemptId === attemptId || s.attempt_id === attemptId).length <= 1, true);
+  // Wipe removes A's data
+  await store.deleteAllUserData("user-a");
+  const after = await store.listLinks("user-a");
+  assert.ok(!after.some((l) => l.code === a.code));
+});

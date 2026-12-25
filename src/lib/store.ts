@@ -67,6 +67,16 @@
  *   create index if not exists signups_link_code_idx on signups (link_code);
  *   create index if not exists signups_attempt_idx on signups (attempt_id);
  *
+ *   -- Dedupe (26 Dec 2026): one row per snippet attempt. The partial
+ *   -- unique index makes a retried/double-fired report a no-op instead
+ *   -- of a second signup. RUN THIS in the Neon SQL editor; until it
+ *   -- exists, recordSignup catches the missing-index error, logs it,
+ *   -- and falls back to a plain insert (no dedupe, no crash). If index
+ *   -- creation fails on duplicate attempt_ids already in the table,
+ *   -- delete the duplicate rows first, then re-run.
+ *   create unique index if not exists signups_attempt_id_uidx
+ *     on signups (attempt_id) where attempt_id is not null;
+ *
  *   create table if not exists clicks (
  *     id uuid primary key default gen_random_uuid(),
  *     link_code text not null,
@@ -93,13 +103,14 @@
  */
 
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
+import { logStructured } from "./api-log.ts";
 import type {
   Channel,
   GroupRecord,
   LinkRecord,
   SignupRecord,
   SignupSource,
-} from "./types";
+} from "./types.ts";
 
 export type {
   Channel,
@@ -107,7 +118,7 @@ export type {
   LinkRecord,
   SignupRecord,
   SignupSource,
-} from "./types";
+} from "./types.ts";
 
 export interface CreateLinkInput {
   destination: string;
@@ -165,7 +176,23 @@ export interface Store {
    * deletes rows carrying that attempt id — never by code alone.
    */
   retractSignup(code: string, attemptId: string): Promise<boolean>;
-  listSignups(userId: string): Promise<SignupRecord[]>;
+  /**
+   * Newest first. Optional limit/offset page the result; without them
+   * the full list is returned (internal callers only — the API route
+   * always passes a bounded limit).
+   */
+  listSignups(
+    userId: string,
+    page?: { limit: number; offset: number }
+  ): Promise<SignupRecord[]>;
+  /** Total signups across the user's links, for pagination headers. */
+  countSignups(userId: string): Promise<number>;
+  /**
+   * Account deletion: wipe every row this user owns — signups and
+   * clicks on their link codes, their links, groups, and settings.
+   * Unknown (NULL-code) signups belong to no account and are untouched.
+   */
+  deleteAllUserData(userId: string): Promise<void>;
   getUserSettings(userId: string): Promise<UserSettings>;
   saveUserSettings(
     userId: string,
@@ -174,13 +201,18 @@ export interface Store {
 }
 
 /**
- * Short codes are legible on purpose: `{word}-{4 digits}`, all lowercase,
- * e.g. `brave-4821`. People read them out loud and trust them in a bio or
- * a caption, unlike a random jumble of letters and numbers. The words are
- * short, positive, and easy to spell; nothing confusing, nothing rude.
+ * Short codes are legible on purpose: `{word}-{6 digits}`, all lowercase,
+ * e.g. `brave-482913`. People read them out loud and trust them in a bio
+ * or a caption, unlike a random jumble of letters and numbers. The words
+ * are short, positive, and easy to spell; nothing confusing, nothing rude.
  *
- * Old codes (e.g. `S6NfzB`) keep working: lookups are by exact code
- * string, so existing rows need no migration.
+ * 6 digits (26 Dec 2026, up from 4): ~58 words × 900,000 numbers ≈ 52M
+ * codes instead of ~0.5M, so guessing/enumerating live codes is ~100x
+ * harder while staying readable. Drawn from crypto.getRandomValues,
+ * never Math.random.
+ *
+ * Old codes (e.g. `S6NfzB`, `brave-4821`) keep working: lookups are by
+ * exact code string, so existing rows need no migration.
  */
 const CODE_WORDS = [
   "brave", "bright", "swift", "lucky", "solar", "mango", "river",
@@ -194,16 +226,55 @@ const CODE_WORDS = [
   "honey", "iris",
 ];
 
-function randomCode(): string {
-  const word = CODE_WORDS[Math.floor(Math.random() * CODE_WORDS.length)];
-  const digits = Math.floor(1000 + Math.random() * 9000);
+/**
+ * Snippet attempt ids are UUIDs (crypto.randomUUID in public/snippet.js).
+ * The API routes enforce this exact shape server-side: anything else is
+ * ignored on record and rejected on retract, so the dedupe/retract key
+ * space stays unguessable and bounded.
+ */
+export const ATTEMPT_ID_RE =
+  /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+/** Uniform integer in [0, bound) from crypto.getRandomValues (rejection-sampled, no modulo bias). */
+function randomBelow(bound: number): number {
+  const limit = Math.floor(0x1_0000_0000 / bound) * bound;
+  const buf = new Uint32Array(1);
+  let value: number;
+  do {
+    crypto.getRandomValues(buf);
+    value = buf[0];
+  } while (value >= limit);
+  return value % bound;
+}
+
+/** Exported for tests. New codes only; existing codes are unaffected. */
+export function randomCode(): string {
+  const word = CODE_WORDS[randomBelow(CODE_WORDS.length)];
+  const digits = 100000 + randomBelow(900000);
   return `${word}-${digits}`;
 }
 
 function randomId(): string {
-  return `${Date.now().toString(36)}-${Math.random()
-    .toString(36)
-    .slice(2, 10)}`;
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const buf = new Uint8Array(16);
+  crypto.getRandomValues(buf);
+  return Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Constant-time string equality for attempt-id comparison in the
+ * in-memory backend, so a retract probe cannot binary-search a valid
+ * attemptId by response timing. (The Neon path is an indexed equality
+ * lookup in Postgres; there is no application-level compare to make
+ * constant-time, and the attemptId is an unguessable UUID either way.)
+ */
+function timingSafeEqualStr(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
 function minutesAgo(min: number): string {
@@ -576,13 +647,55 @@ const neonStore: Store = {
   async recordSignup(code, source, attemptId) {
     const sql = getSql();
     if (!sql) throw new Error("Neon is not configured.");
-    let rows: SignupRow[];
-    try {
-      rows = (await sql`
+    const plainInsert = async (): Promise<SignupRow[]> =>
+      (await sql`
         insert into signups (link_code, source, attempt_id)
         values (${code}, ${source}, ${attemptId ?? null})
         returning *
       `) as SignupRow[];
+    let rows: SignupRow[];
+    try {
+      if (attemptId) {
+        // Dedupe: a retried/double-fired snippet report for the same
+        // attempt inserts nothing and returns the original row. Needs
+        // the partial unique index in the header SQL comment.
+        try {
+          rows = (await sql`
+            insert into signups (link_code, source, attempt_id)
+            values (${code}, ${source}, ${attemptId})
+            on conflict (attempt_id) where attempt_id is not null do nothing
+            returning *
+          `) as SignupRow[];
+        } catch (error) {
+          // 42P10 = no unique index matches the ON CONFLICT target,
+          // i.e. the index has not been created in Neon yet. Fall back
+          // to a plain insert (signup still recorded, dedupe inactive)
+          // instead of failing every report until the SQL is run.
+          const code42P10 =
+            (error as { code?: unknown } | null)?.code === "42P10" ||
+            (error instanceof Error &&
+              /no unique or exclusion constraint matching/i.test(error.message));
+          if (!code42P10) throw error;
+          logStructured(
+            "warn",
+            "store.recordSignup",
+            "signups_attempt_id_uidx missing; plain insert fallback (run the header SQL)"
+          );
+          rows = await plainInsert();
+        }
+        if (rows.length === 0) {
+          // Conflict: this attempt was already recorded. Return the
+          // original row so the caller sees the same signup.
+          const existing = (await sql`
+            select * from signups where attempt_id = ${attemptId}
+          `) as SignupRow[];
+          if (existing.length > 0) return toSignupRecord(existing[0]);
+          // Raced with a retract that deleted it: record it fresh.
+          rows = await plainInsert();
+        }
+      } else {
+        rows = await plainInsert();
+      }
     } catch (error) {
       throw new Error(
         error instanceof Error ? error.message : "Could not record signup."
@@ -595,7 +708,10 @@ const neonStore: Store = {
   async retractSignup(code, attemptId) {
     const sql = getSql();
     if (!sql) return false;
-    // BOTH must match: a code alone never deletes anything.
+    // BOTH must match: a code alone never deletes anything. Indexed
+    // equality lookup in Postgres (signups_attempt_idx) — no
+    // application-level string compare, so nothing to make
+    // constant-time here; the in-memory backend uses timingSafeEqualStr.
     try {
       const rows = await sql`
         delete from signups
@@ -608,7 +724,7 @@ const neonStore: Store = {
     }
   },
 
-  async listSignups(userId) {
+  async listSignups(userId, page) {
     const sql = getSql();
     if (!sql) return [];
     // Scope through the links this user owns: fetch their codes first,
@@ -622,12 +738,51 @@ const neonStore: Store = {
     `) as { code: string }[];
     const codes = linkRows.map((r) => r.code);
     if (codes.length === 0) return [];
-    const rows = (await sql`
-      select * from signups
-      where link_code = any(${codes})
-      order by created_at desc
-    `) as SignupRow[];
+    const rows = page
+      ? ((await sql`
+          select * from signups
+          where link_code = any(${codes})
+          order by created_at desc
+          limit ${page.limit} offset ${page.offset}
+        `) as SignupRow[])
+      : ((await sql`
+          select * from signups
+          where link_code = any(${codes})
+          order by created_at desc
+        `) as SignupRow[]);
     return rows.map(toSignupRecord);
+  },
+
+  async countSignups(userId) {
+    const sql = getSql();
+    if (!sql) return 0;
+    const rows = (await sql`
+      select count(*)::int as n from signups
+      where link_code in (select code from links where user_id = ${userId})
+    `) as { n: number }[];
+    return rows[0]?.n ?? 0;
+  },
+
+  async deleteAllUserData(userId) {
+    const sql = getSql();
+    if (!sql) throw new Error("Neon is not configured.");
+    // Order matters: signups/clicks are scoped through the user's link
+    // codes, so they go before the links. Groups after links (the FK
+    // is ON DELETE SET NULL, but the links are gone by then anyway).
+    // Settings last. Throws on error so the route can answer 500
+    // instead of claiming a wipe that did not happen; every statement
+    // is idempotent, so a retry after a partial failure is safe.
+    await sql`
+      delete from signups
+      where link_code in (select code from links where user_id = ${userId})
+    `;
+    await sql`
+      delete from clicks
+      where link_code in (select code from links where user_id = ${userId})
+    `;
+    await sql`delete from links where user_id = ${userId}`;
+    await sql`delete from groups where user_id = ${userId}`;
+    await sql`delete from settings where user_id = ${userId}`;
   },
 
   async getUserSettings(userId) {
@@ -886,6 +1041,20 @@ const memoryStore: Store = {
   },
 
   async recordSignup(code, source, attemptId) {
+    // Dedupe by attemptId, mirroring the Neon unique index: a retried
+    // report returns the original row instead of recording twice.
+    if (attemptId) {
+      for (const state of memoryUsers.values()) {
+        const existing = state.signups.find(
+          (s) => s.attempt_id !== null && timingSafeEqualStr(s.attempt_id, attemptId)
+        );
+        if (existing) return existing;
+      }
+      const existingUnknown = memoryUnknownSignups.find(
+        (s) => s.attempt_id !== null && timingSafeEqualStr(s.attempt_id, attemptId)
+      );
+      if (existingUnknown) return existingUnknown;
+    }
     const record: SignupRecord = {
       id: randomId(),
       link_code: code,
@@ -910,14 +1079,23 @@ const memoryStore: Store = {
     for (const state of memoryUsers.values()) {
       const before = state.signups.length;
       state.signups = state.signups.filter(
-        (s) => !(s.link_code === code && s.attempt_id === attemptId)
+        (s) =>
+          !(
+            s.link_code === code &&
+            s.attempt_id !== null &&
+            timingSafeEqualStr(s.attempt_id, attemptId)
+          )
       );
       if (state.signups.length !== before) removed = true;
     }
     const beforeUnknown = memoryUnknownSignups.length;
     for (let i = memoryUnknownSignups.length - 1; i >= 0; i--) {
       const s = memoryUnknownSignups[i];
-      if (s.link_code === code && s.attempt_id === attemptId) {
+      if (
+        s.link_code === code &&
+        s.attempt_id !== null &&
+        timingSafeEqualStr(s.attempt_id, attemptId)
+      ) {
         memoryUnknownSignups.splice(i, 1);
       }
     }
@@ -925,11 +1103,25 @@ const memoryStore: Store = {
     return removed;
   },
 
-  async listSignups(userId) {
+  async listSignups(userId, page) {
     const state = getMemoryUser(userId);
-    return [...state.signups].sort((a, b) =>
+    const sorted = [...state.signups].sort((a, b) =>
       b.created_at.localeCompare(a.created_at)
     );
+    return page ? sorted.slice(page.offset, page.offset + page.limit) : sorted;
+  },
+
+  async countSignups(userId) {
+    return getMemoryUser(userId).signups.length;
+  },
+
+  async deleteAllUserData(userId) {
+    // Clicks live on the link rows in this backend, so dropping the
+    // whole per-user state wipes signups, clicks, links, groups and
+    // settings in one step. Unknown-bucket signups belong to no
+    // account and stay, mirroring the Neon backend. Note: a later
+    // access re-seeds demo data for this user id (dev-only backend).
+    memoryUsers.delete(userId);
   },
 
   async getUserSettings(userId) {
@@ -943,9 +1135,28 @@ const memoryStore: Store = {
   },
 };
 
-/** The active store: Neon when configured, otherwise the dev-only in-memory store. */
+/**
+ * The active store: Neon when configured, otherwise the dev-only
+ * in-memory store.
+ *
+ * Fail closed in production: if DATABASE_URL is missing there, throw
+ * loudly instead of silently serving per-isolate demo data as if it
+ * were real (signups would vanish on every isolate recycle and users
+ * would see fake seeded links). API routes turn the throw into a
+ * generic 500; the structured log names the real cause. Development
+ * keeps the demo fallback.
+ */
 export function getStore(): Store {
-  return isNeonConfigured() ? neonStore : memoryStore;
+  if (isNeonConfigured()) return neonStore;
+  if (process.env.NODE_ENV === "production") {
+    logStructured(
+      "error",
+      "store.getStore",
+      "DATABASE_URL is not set in production; refusing in-memory demo fallback"
+    );
+    throw new Error("Database is not configured.");
+  }
+  return memoryStore;
 }
 
 /** True while the dashboard is running on demo data (DATABASE_URL not set). */

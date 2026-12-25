@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { getStore, type UserSettings } from "@/lib/store";
+import { apiError, logApiError } from "@/lib/api-log";
 
 /**
  * Per-account settings (custom subdomain, signup pings), stored
@@ -20,6 +21,9 @@ function validSettings(body: unknown): UserSettings | string {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return "Request body must be an object.";
   }
+  // Whitelist: only these three fields are read. Extra fields (role,
+  // plan, admin, userId, __proto__, …) are ignored, never merged into
+  // the settings object — the result below is built field by field.
   const { subdomain, emailPing, slackPing } = body as {
     subdomain?: unknown;
     emailPing?: unknown;
@@ -46,7 +50,13 @@ function validSettings(body: unknown): UserSettings | string {
 }
 
 export async function GET() {
-  const { userId } = await auth();
+  let userId: string | null;
+  try {
+    ({ userId } = await auth());
+  } catch (err) {
+    logApiError("GET /api/settings (auth)", err);
+    userId = null;
+  }
   if (!userId) {
     return NextResponse.json(
       { error: "You need to be signed in." },
@@ -58,18 +68,18 @@ export async function GET() {
     const settings = await store.getUserSettings(userId);
     return NextResponse.json({ settings });
   } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : "Could not load settings.",
-      },
-      { status: 500 }
-    );
+    return apiError("GET /api/settings", err, "Could not load settings.");
   }
 }
 
 export async function PUT(request: NextRequest) {
-  const { userId } = await auth();
+  let userId: string | null;
+  try {
+    ({ userId } = await auth());
+  } catch (err) {
+    logApiError("PUT /api/settings (auth)", err);
+    userId = null;
+  }
   if (!userId) {
     return NextResponse.json(
       { error: "You need to be signed in." },
@@ -114,12 +124,6 @@ export async function PUT(request: NextRequest) {
     const settings = await store.saveUserSettings(userId, merged);
     return NextResponse.json({ settings });
   } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : "Could not save settings.",
-      },
-      { status: 500 }
-    );
+    return apiError("PUT /api/settings", err, "Could not save settings.");
   }
 }

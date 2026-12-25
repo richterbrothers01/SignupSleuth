@@ -57,13 +57,35 @@ function SettingsContent() {
   const deleteAccount = async () => {
     setDeleteError("");
     setDeleteStep("deleting");
+    // Delete the SignupSleuth data (links + signups) first, while the
+    // Clerk session still exists to authenticate the request. Only if
+    // that succeeds do we delete the Clerk user; if it fails, nothing
+    // is deleted and the user can retry.
+    let dataDeleted = false;
     try {
+      const res = await fetch("/api/account", {
+        method: "DELETE",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setDeleteStep("confirm");
+        setDeleteError(
+          typeof data?.error === "string"
+            ? `${data.error} Your account was not deleted.`
+            : "Could not delete your links and signups, so your account was not deleted. Try again."
+        );
+        return;
+      }
+      dataDeleted = true;
       await user.delete();
       router.push("/");
     } catch (err) {
       setDeleteStep("confirm");
       setDeleteError(
-        `${clerkErrorMessage(err)} If account deletion is switched off, delete the account from the Clerk dashboard instead.`
+        dataDeleted
+          ? `${clerkErrorMessage(err)} Your links and signups are deleted, but your sign-in still exists. Try again to finish deleting your account.`
+          : "Could not reach the server, so your account was not deleted. Check your connection and try again."
       );
     }
   };

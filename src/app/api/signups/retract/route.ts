@@ -1,5 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getStore } from "@/lib/store";
+import { ATTEMPT_ID_RE, getStore } from "@/lib/store";
+import { apiError } from "@/lib/api-log";
+import {
+  checkRateLimit,
+  clientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 // Retract one signup the snippet recorded optimistically.
 //
@@ -19,7 +25,7 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type",
 };
 
-function cors(res: NextResponse): NextResponse {
+function cors(res: Response): Response {
   for (const [key, value] of Object.entries(CORS_HEADERS)) {
     res.headers.set(key, value);
   }
@@ -32,6 +38,12 @@ export async function OPTIONS() {
 }
 
 export async function POST(request: NextRequest) {
+  // Per-IP cap: retract is unauthenticated, so guessing attempts get
+  // throttled even though a UUID attemptId is unguessable in practice.
+  const ip = clientIp(request);
+  const perIp = checkRateLimit(`retract:ip:${ip}`, 20, 60_000);
+  if (!perIp.allowed) return cors(rateLimitResponse(perIp.retryAfterSeconds));
+
   let body: unknown;
   try {
     body = await request.json();
@@ -53,13 +65,19 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Whitelist: only code + attemptId are read; anything else (role,
+  // plan, admin, __proto__, …) is ignored, never merged into an object.
   const { code, attemptId } = body as { code?: unknown; attemptId?: unknown };
 
   if (
     typeof code !== "string" ||
     code.trim().length === 0 ||
+    code.trim().length > 128 ||
     typeof attemptId !== "string" ||
-    attemptId.trim().length === 0
+    // Exact UUID shape (36 chars) enforced server-side: the snippet
+    // only ever sends crypto.randomUUID() values, so anything else is
+    // not a real retract and never reaches the store.
+    !ATTEMPT_ID_RE.test(attemptId.trim())
   ) {
     return cors(
       NextResponse.json(
@@ -75,13 +93,7 @@ export async function POST(request: NextRequest) {
     return cors(NextResponse.json({ retracted }, { status: 200 }));
   } catch (err) {
     return cors(
-      NextResponse.json(
-        {
-          error:
-            err instanceof Error ? err.message : "Could not retract signup.",
-        },
-        { status: 500 }
-      )
+      apiError("POST /api/signups/retract", err, "Could not retract signup.")
     );
   }
 }

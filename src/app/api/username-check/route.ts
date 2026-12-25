@@ -1,6 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { clerkClient } from "@clerk/nextjs/server";
-import { USERNAME_RE } from "@/lib/username";
+import { USERNAME_RE, validatedUsername } from "@/lib/username";
+import { apiError } from "@/lib/api-log";
+import {
+  checkRateLimit,
+  clientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 /**
  * GET /api/username-check?username=<name>
@@ -9,6 +15,11 @@ import { USERNAME_RE } from "@/lib/username";
  * returns available alternatives. Uses the Clerk Backend API (secret key,
  * server-side only), so it can see every user in the instance. It never
  * returns any user data, only availability and suggestions.
+ *
+ * Rate-limited per IP (username enumeration) and checked against the
+ * normalized form (NFKC + lowercase, non-ASCII/confusables rejected —
+ * see lib/username.ts), so case or lookalike variants of a taken name
+ * are never reported available.
  */
 
 function suggestionsFor(base: string): string[] {
@@ -27,8 +38,14 @@ function suggestionsFor(base: string): string[] {
 }
 
 export async function GET(request: NextRequest) {
-  const username = (request.nextUrl.searchParams.get("username") ?? "").trim();
-  if (!USERNAME_RE.test(username)) {
+  const ip = clientIp(request);
+  const perIp = checkRateLimit(`username-check:ip:${ip}`, 20, 60_000);
+  if (!perIp.allowed) return rateLimitResponse(perIp.retryAfterSeconds);
+
+  const username = validatedUsername(
+    request.nextUrl.searchParams.get("username") ?? ""
+  );
+  if (!username) {
     return NextResponse.json(
       {
         error:
@@ -55,7 +72,7 @@ export async function GET(request: NextRequest) {
         const res = await client.users.getUserList({ username: candidates });
         const taken = new Set(
           (res.data ?? [])
-            .map((u) => u.username)
+            .map((u) => u.username?.toLowerCase())
             .filter((u): u is string => Boolean(u))
         );
         suggestions = candidates.filter((c) => !taken.has(c)).slice(0, 5);
@@ -68,14 +85,10 @@ export async function GET(request: NextRequest) {
       suggestions,
     });
   } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error
-            ? err.message
-            : "Could not check username.",
-      },
-      { status: 500 }
+    return apiError(
+      "GET /api/username-check",
+      err,
+      "Could not check username."
     );
   }
 }

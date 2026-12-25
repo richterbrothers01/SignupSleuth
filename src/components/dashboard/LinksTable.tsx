@@ -36,20 +36,35 @@ export default function LinksTable({
   const [query, setQuery] = useState("");
   const [channelFilter, setChannelFilter] = useState<Channel | "All">("All");
   const [confirmCode, setConfirmCode] = useState<string | null>(null);
-  const [deletingCode, setDeletingCode] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState("");
+  // Link ids hidden optimistically while their DELETE is in flight
+  // (and until the parent refresh drops them from `links`). Keyed by
+  // id, not code, so a future link reusing a code is never hidden.
+  // Rolled back (un-hidden) if the request fails.
+  const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
 
-  const deleteLink = async (code: string) => {
+  const deleteLink = async (link: LinkRecord) => {
     setDeleteError("");
-    setDeletingCode(code);
+    setConfirmCode(null);
+    setHiddenIds((prev) => new Set(prev).add(link.id));
+    const rollback = () =>
+      setHiddenIds((prev) => {
+        const next = new Set(prev);
+        next.delete(link.id);
+        return next;
+      });
     try {
       const res = await fetch("/api/links", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code: link.code }),
+        signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
+        rollback();
         setDeleteError(
           typeof data?.error === "string"
             ? data.error
@@ -57,12 +72,10 @@ export default function LinksTable({
         );
         return;
       }
-      setConfirmCode(null);
       onDeleted?.();
     } catch {
+      rollback();
       setDeleteError("Could not reach the server. Check your connection and try again.");
-    } finally {
-      setDeletingCode(null);
     }
   };
 
@@ -75,9 +88,15 @@ export default function LinksTable({
     return map;
   }, [signups]);
 
+  const visibleCount = useMemo(
+    () => links.filter((link) => !hiddenIds.has(link.id)).length,
+    [links, hiddenIds]
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return links.filter((link) => {
+      if (hiddenIds.has(link.id)) return false;
       if (channelFilter !== "All" && link.channel !== channelFilter) return false;
       if (!q) return true;
       return (
@@ -86,7 +105,7 @@ export default function LinksTable({
         link.code.toLowerCase().includes(q)
       );
     });
-  }, [links, query, channelFilter]);
+  }, [links, query, channelFilter, hiddenIds]);
 
   return (
     <motion.section
@@ -100,7 +119,7 @@ export default function LinksTable({
         <div>
           <h2 className="text-lg font-bold tracking-tight">Your links</h2>
           <p className="mt-1 text-xs leading-relaxed text-white/50">
-            {filtered.length} of {links.length} links shown
+            {filtered.length} of {visibleCount} links shown
           </p>
         </div>
       </div>
@@ -144,7 +163,7 @@ export default function LinksTable({
 
       {filtered.length === 0 ? (
         <p className="mt-6 rounded-lg border border-dashed border-white/10 px-4 py-6 text-center text-sm text-white/50">
-          {links.length === 0
+          {visibleCount === 0
             ? "No links yet. Create your first link above."
             : "No links match that search or filter."}
         </p>
@@ -193,11 +212,10 @@ export default function LinksTable({
                     <span className="inline-flex shrink-0 items-center gap-1.5">
                       <button
                         type="button"
-                        disabled={deletingCode === link.code}
-                        onClick={() => deleteLink(link.code)}
-                        className="inline-flex shrink-0 items-center rounded-md border border-red-500/50 bg-red-500/15 px-2.5 py-1.5 font-mono text-[11px] font-bold tracking-wide text-red-300 transition-all duration-200 hover:bg-red-500/25 active:scale-[0.97] disabled:opacity-40"
+                        onClick={() => deleteLink(link)}
+                        className="inline-flex shrink-0 items-center rounded-md border border-red-500/50 bg-red-500/15 px-2.5 py-1.5 font-mono text-[11px] font-bold tracking-wide text-red-300 transition-all duration-200 hover:bg-red-500/25 active:scale-[0.97]"
                       >
-                        {deletingCode === link.code ? "Deleting..." : "Confirm delete"}
+                        Confirm delete
                       </button>
                       <button
                         type="button"

@@ -5,9 +5,27 @@
  * it is a real, reachable web page, and reads its <title> so the dashboard
  * can show "Verified: <title>" under the new link.
  *
- * Honest limit: this verifies the page is real and reachable. It is NOT a
- * Google Safe Browsing malware check (no key, no blocklist lookup). A page
- * that loads and returns HTML passes, even if its content is untrustworthy.
+ * SSRF hardening (26 Dec 2026): private/loopback/link-local hosts are
+ * rejected before any fetch, including non-standard IPv4 encodings
+ * (hex 0x7f000001, decimal integer 2130706433, octal 0177.0.0.1, short
+ * forms like 127.1) and IPv6 private ranges (fc00::/7, fe80::/10, ::1,
+ * IPv4-mapped). Redirects are followed manually (max 3 hops) and every
+ * hop is re-validated, so a public URL cannot bounce the check onto an
+ * internal address.
+ *
+ * Honest limits:
+ * - This verifies the page is real and reachable. It is NOT a Google
+ *   Safe Browsing malware check (no key, no blocklist lookup). A page
+ *   that loads and returns HTML passes, even if its content is
+ *   untrustworthy.
+ * - DNS rebinding is NOT fully prevented: a public hostname that
+ *   resolves to a private IP would still be fetched. There is no
+ *   reliable DNS-resolution API guaranteed in the Cloudflare Workers
+ *   runtime (no node:dns), and even where resolution is possible, the
+ *   fetch re-resolves (TOCTOU), so a pre-check could not pin the
+ *   answer. The literal-IP and redirect checks above are what can be
+ *   enforced here; the fetch itself runs in Cloudflare/Vercel's
+ *   network, not next to our database.
  */
 
 export type UrlCheckResult =
@@ -16,26 +34,157 @@ export type UrlCheckResult =
 
 const FETCH_TIMEOUT_MS = 8000;
 const MAX_BODY_BYTES = 64 * 1024;
+const MAX_REDIRECTS = 3;
 
-function isPrivateHostname(host: string): boolean {
-  const h = host.toLowerCase();
-  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local")) {
-    return true;
+function isPrivateIPv4(a: number, b: number, c: number): boolean {
+  if (a === 10) return true; // 10/8 private
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16/12 private
+  if (a === 192 && b === 168) return true; // 192.168/16 private
+  if (a === 127) return true; // 127/8 loopback
+  if (a === 0) return true; // 0/8 "this host"
+  if (a === 169 && b === 254) return true; // 169.254/16 link-local (cloud metadata)
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64/10 CGNAT
+  if (a === 192 && b === 0 && c === 0) return true; // 192.0.0/24 IETF special
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18/15 benchmarking
+  if (a >= 240) return true; // 240/4 reserved + 255.255.255.255 broadcast
+  return false;
+}
+
+/** Expand an IPv6 literal (no brackets) to its 8 groups, or null if unparsable. */
+function parseIPv6(host: string): number[] | null {
+  let h = host.toLowerCase();
+  // Zone ids (fe80::1%eth0, URL-encoded %25eth0) have no place in a
+  // public destination; treat their presence as unparsable/private.
+  if (h.includes("%")) return null;
+  // Embedded dotted IPv4 tail, e.g. ::ffff:127.0.0.1
+  const v4Tail = h.match(/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4Tail) {
+    const [a, b, c, d] = v4Tail.slice(1).map(Number);
+    if ([a, b, c, d].some((n) => n > 255)) return null;
+    h =
+      h.slice(0, v4Tail.index) +
+      ((a << 8) | b).toString(16) +
+      ":" +
+      ((c << 8) | d).toString(16);
   }
-  if (h === "::1" || h === "[::1]") return true;
-  // IPv4: 10/8, 172.16/12, 192.168/16, 127/8, 0/8, 169.254/16.
-  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (v4) {
-    const a = Number(v4[1]);
-    const b = Number(v4[2]);
-    if (a === 10) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 127) return true;
-    if (a === 0) return true;
-    if (a === 169 && b === 254) return true;
+  const halves = h.split("::");
+  if (halves.length > 2) return null;
+  const parseSide = (side: string): number[] | null => {
+    if (side === "") return [];
+    const groups: number[] = [];
+    for (const part of side.split(":")) {
+      if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+      groups.push(parseInt(part, 16));
+    }
+    return groups;
+  };
+  const left = parseSide(halves[0]);
+  if (left === null) return null;
+  if (halves.length === 1) return left.length === 8 ? left : null;
+  const right = parseSide(halves[1]);
+  if (right === null) return null;
+  const missing = 8 - left.length - right.length;
+  if (missing < 1) return null;
+  return [...left, ...Array<number>(missing).fill(0), ...right];
+}
+
+function isPrivateIPv6(host: string): boolean {
+  const groups = parseIPv6(host);
+  if (!groups) return true; // Unparsable IP literal: refuse, don't guess.
+  const [g0, g1, g2, g3, g4, g5, g6, g7] = groups;
+  const allZero = groups.every((g) => g === 0);
+  if (allZero) return true; // :: unspecified
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0 && g6 === 0 && g7 === 1)
+    return true; // ::1 loopback
+  if ((g0 & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
+  if ((g0 & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if (g0 === 0xff02 || (g0 & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+  // IPv4-mapped ::ffff:a.b.c.d — judge by the embedded IPv4.
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) {
+    return isPrivateIPv4(g6 >> 8, g6 & 0xff, g7 >> 8);
+  }
+  // 6to4 2002::/16 embeds an IPv4 in groups 1-2; a private embedded
+  // address is not a public destination either.
+  if (g0 === 0x2002) {
+    return isPrivateIPv4(g1 >> 8, g1 & 0xff, g2 >> 8);
   }
   return false;
+}
+
+function isPrivateHostname(host: string): boolean {
+  let h = host.toLowerCase();
+  if (h.startsWith("[") && h.endsWith("]")) h = h.slice(1, -1);
+  if (h.endsWith(".")) h = h.slice(0, -1); // trailing-dot FQDN form
+  if (
+    h === "localhost" ||
+    h.endsWith(".localhost") ||
+    h.endsWith(".local") ||
+    h.endsWith(".internal")
+  ) {
+    return true;
+  }
+  if (h.includes(":")) return isPrivateIPv6(h);
+  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [a, b, c, d] = v4.slice(1).map(Number);
+    if ([a, b, c, d].some((n) => n > 255)) return true;
+    return isPrivateIPv4(a, b, c);
+  }
+  return false;
+}
+
+/**
+ * Reject non-standard IP encodings in the RAW host text, before URL
+ * normalization. The WHATWG URL parser already rewrites 0x7f000001 /
+ * 2130706433 / 0177.0.0.1 / 127.1 to 127.0.0.1 (which the private check
+ * then catches), but the fetch stack is not guaranteed to parse the
+ * same way everywhere, so these forms are refused outright. A real
+ * public destination is a domain name or plain dotted-decimal IPv4.
+ */
+function hasNonStandardIpEncoding(rawHost: string): boolean {
+  const h = rawHost.toLowerCase().replace(/\.$/, "");
+  if (h.startsWith("[")) return false; // IPv6 literal: judged by isPrivateIPv6
+  if (h.includes("%")) return true; // percent-encoded host characters
+  if (/^0x[0-9a-f]+$/.test(h)) return true; // hex integer, e.g. 0x7f000001
+  if (/^\d+$/.test(h)) return true; // decimal integer, e.g. 2130706433
+  const parts = h.split(".");
+  const allNumericish = parts.every((part) => /^(0x[0-9a-f]+|\d+)$/.test(part));
+  if (!allNumericish) return false; // a domain name
+  if (parts.length !== 4) return true; // short forms: 127.1, 127.0.1
+  // Hex parts (0x7f.0.0.1) or octal-looking leading zeros (0177.0.0.1).
+  return parts.some((part) => part.startsWith("0x") || /^0\d+$/.test(part));
+}
+
+/** Raw authority host from the un-normalized URL text (for encoding checks). */
+function rawHostOf(raw: string): string | null {
+  const match = raw.trim().match(/^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i);
+  if (!match) return null;
+  let authority = match[1];
+  const at = authority.lastIndexOf("@");
+  if (at !== -1) authority = authority.slice(at + 1);
+  if (authority.startsWith("[")) {
+    const close = authority.indexOf("]");
+    return close === -1 ? null : authority.slice(0, close + 1);
+  }
+  return authority.split(":")[0];
+}
+
+/** Validate one URL (initial or redirect hop). Returns an error string or null. */
+function validateUrl(url: URL, rawForEncodingCheck: string): string | null {
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return "Only http and https links work.";
+  }
+  if (url.username || url.password) {
+    return "Links with a username or password in them are not allowed.";
+  }
+  const rawHost = rawHostOf(rawForEncodingCheck);
+  if (rawHost !== null && hasNonStandardIpEncoding(rawHost)) {
+    return "That address is not a public web page.";
+  }
+  if (isPrivateHostname(url.hostname)) {
+    return "That address is not a public web page.";
+  }
+  return null;
 }
 
 function decodeTitle(raw: string): string {
@@ -86,45 +235,66 @@ export async function checkDestination(raw: string): Promise<UrlCheckResult> {
     return { ok: false, error: "That is not a valid web address." };
   }
 
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    return { ok: false, error: "Only http and https links work." };
-  }
-  if (url.username || url.password) {
-    return {
-      ok: false,
-      error: "Links with a username or password in them are not allowed.",
-    };
-  }
-  if (isPrivateHostname(url.hostname)) {
-    return { ok: false, error: "That address is not a public web page." };
-  }
+  const initialError = validateUrl(url, raw);
+  if (initialError) return { ok: false, error: initialError };
 
+  // Follow redirects manually, re-validating every hop, under one
+  // overall deadline so a slow chain cannot stretch the check.
+  const deadline = Date.now() + FETCH_TIMEOUT_MS;
+  let current = url;
   let res: Response;
-  try {
-    res = await fetch(url.toString(), {
-      method: "GET",
-      redirect: "follow",
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (compatible; SignupSleuth/1.0; +https://signupsleuth.vercel.app)",
-        Accept: "text/html,application/xhtml+xml",
-      },
-    });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "TimeoutError") {
+  for (let hop = 0; ; hop++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
       return { ok: false, error: "That address did not answer in time." };
     }
-    return { ok: false, error: "That page could not be reached." };
-  }
-
-  // A redirect chain could end on a private host; check where we landed.
-  try {
-    if (isPrivateHostname(new URL(res.url).hostname)) {
-      return { ok: false, error: "That address is not a public web page." };
+    try {
+      res = await fetch(current.toString(), {
+        method: "GET",
+        redirect: "manual",
+        signal: AbortSignal.timeout(remaining),
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (compatible; SignupSleuth/1.0; +https://signupsleuth.vercel.app)",
+          Accept: "text/html,application/xhtml+xml",
+        },
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "TimeoutError") {
+        return { ok: false, error: "That address did not answer in time." };
+      }
+      return { ok: false, error: "That page could not be reached." };
     }
-  } catch {
-    return { ok: false, error: "That page could not be reached." };
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location");
+      if (!location) {
+        return { ok: false, error: `That page did not load (${res.status}).` };
+      }
+      if (hop >= MAX_REDIRECTS) {
+        return { ok: false, error: "That address redirects too many times." };
+      }
+      let next: URL;
+      try {
+        next = new URL(location, current);
+      } catch {
+        return { ok: false, error: "That page could not be reached." };
+      }
+      // Every hop gets the full check: scheme, credentials, IP
+      // encoding, private ranges. A public URL must not bounce the
+      // check onto an internal address.
+      const hopError = validateUrl(next, location);
+      if (hopError) return { ok: false, error: hopError };
+      // Drain/cancel the redirect body so the connection can close.
+      try {
+        await res.body?.cancel();
+      } catch {
+        // Already closed.
+      }
+      current = next;
+      continue;
+    }
+    break;
   }
 
   if (!res.ok) {

@@ -75,6 +75,56 @@ function dailyBuckets(from: Date, to: Date) {
   return buckets;
 }
 
+/**
+ * Loading placeholder mirroring the loaded layout (filters, totals,
+ * via-link card, both 260px chart cards) so nothing shifts when data
+ * arrives. Bar heights match the text line heights they stand in for.
+ */
+function AnalyticsSkeleton() {
+  const bar = "animate-pulse rounded-md bg-white/10";
+  const card =
+    "rounded-2xl border border-white/10 bg-white/[0.03] p-5 sm:p-6";
+  return (
+    <div aria-busy="true">
+      <span className="sr-only" role="status">
+        Loading analytics…
+      </span>
+      {/* Filters */}
+      <div aria-hidden="true" className="mb-4 flex flex-wrap items-center gap-3">
+        <div className={`${bar} h-[38px] w-44`} />
+        <div className={`${bar} h-[38px] w-56`} />
+      </div>
+      {/* Totals row */}
+      <div aria-hidden="true" className="mb-4 grid grid-cols-3 gap-3">
+        {["Signups", "Clicks", "Conversion"].map((label) => (
+          <div key={label} className={card}>
+            <div className={`${bar} h-4 w-16 max-w-full`} />
+            <div className={`${bar} mt-2 h-7 w-14 max-w-full sm:h-8`} />
+          </div>
+        ))}
+      </div>
+      {/* Via link vs via field */}
+      <div aria-hidden="true" className={`mb-4 ${card}`}>
+        <div className={`${bar} h-4 w-40 max-w-full`} />
+        <div className={`${bar} mt-3 h-5 w-64 max-w-full`} />
+      </div>
+      {/* Chart cards */}
+      {[0, 1].map((i) => (
+        <div
+          key={i}
+          aria-hidden="true"
+          className={i === 0 ? `mb-4 ${card}` : card}
+        >
+          <div className={`${bar} h-7 w-48 max-w-full`} />
+          <div className={`${bar} mt-0.5 h-4 w-32 max-w-full`} />
+          {i === 1 && <div className={`${bar} mt-4 h-4 w-40 max-w-full`} />}
+          <div className={`${bar} mt-4 h-[260px] w-full`} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function AnalyticsPage() {
   const [links, setLinks] = useState<LinkRecord[]>([]);
   const [signups, setSignups] = useState<SignupRecord[]>([]);
@@ -95,8 +145,8 @@ export default function AnalyticsPage() {
     setLoading(true);
     try {
       const [linksRes, signupsRes] = await Promise.all([
-        fetch("/api/links"),
-        fetch("/api/signups"),
+        fetch("/api/links", { signal: AbortSignal.timeout(10_000) }),
+        fetch("/api/signups?limit=1000", { signal: AbortSignal.timeout(10_000) }),
       ]);
       if (!linksRes.ok || !signupsRes.ok) {
         setLoadError("Could not load your analytics data. Try refreshing.");
@@ -280,9 +330,7 @@ export default function AnalyticsPage() {
       )}
 
       {loading ? (
-        <p className="py-16 text-center text-sm text-white/50">
-          Loading analytics…
-        </p>
+        <AnalyticsSkeleton />
       ) : loadError ? (
         <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-5 sm:p-6">
           <p className="text-sm text-red-300">{loadError}</p>

@@ -22,8 +22,8 @@ export default function DashboardPage() {
   const refresh = useCallback(async () => {
     try {
       const [linksRes, signupsRes] = await Promise.all([
-        fetch("/api/links"),
-        fetch("/api/signups"),
+        fetch("/api/links", { signal: AbortSignal.timeout(10_000) }),
+        fetch("/api/signups?limit=1000", { signal: AbortSignal.timeout(10_000) }),
       ]);
       if (!linksRes.ok || !signupsRes.ok) {
         setLoadError("Could not load your dashboard data. Try refreshing.");
@@ -128,7 +128,11 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div
+        className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4"
+        aria-busy={loading}
+      >
+        {loading && <span className="sr-only">Loading your stats…</span>}
         {stats.map((stat, i) => (
           <motion.div
             key={stat.label}
@@ -145,7 +149,16 @@ export default function DashboardPage() {
               {stat.label}
             </p>
             <p className="mt-2 truncate font-mono text-xl font-bold tracking-tight">
-              {loading ? "..." : stat.value}
+              {loading ? (
+                /* h-7 matches the text-xl line height, so the card does
+                   not change height when the real value arrives. */
+                <span
+                  aria-hidden="true"
+                  className="block h-7 w-20 max-w-full animate-pulse rounded-md bg-white/10"
+                />
+              ) : (
+                stat.value
+              )}
             </p>
           </motion.div>
         ))}

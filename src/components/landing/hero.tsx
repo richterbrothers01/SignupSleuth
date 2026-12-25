@@ -25,7 +25,7 @@ function useMosaicUrl(): string | null {
   useEffect(() => {
     let alive = true;
     let objectUrl: string | null = null;
-    loadB64Asset("/auth-mosaic.png.b64", "image/png")
+    loadB64Asset("/auth-mosaic.webp.b64", "image/webp")
       .then((u) => {
         if (!alive) return;
         objectUrl = u;

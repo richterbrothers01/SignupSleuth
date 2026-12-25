@@ -200,7 +200,7 @@ export default function GroupsPage() {
       const [groupsRes, linksRes, signupsRes] = await Promise.all([
         fetch("/api/groups"),
         fetch("/api/links"),
-        fetch("/api/signups"),
+        fetch("/api/signups?limit=1000", { signal: AbortSignal.timeout(10_000) }),
       ]);
       if (!groupsRes.ok || !linksRes.ok || !signupsRes.ok) {
         setLoadError("Could not load your groups. Try refreshing.");

@@ -13,9 +13,10 @@ import { loadB64Asset } from "@/lib/loadB64";
  * Right: the form column, max-w 400px.
  * On small phones the art panel is replaced by a slim mosaic top strip.
  *
- * The mosaic PNG lives as public/auth-mosaic.png.b64 (base64 text) because
- * the GitHub snapshot push rejects binary files; it is decoded to a blob
- * URL at runtime. Until it loads, the panels fall back to a dark gradient.
+ * The mosaic WebP (1107x1421) lives as public/auth-mosaic.webp.b64
+ * (base64 text) because the GitHub snapshot push rejects binary files;
+ * it is decoded to a blob URL at runtime. Until it loads, the panels
+ * fall back to a dark gradient.
  */
 
 /** Decode the mosaic .b64 asset to a blob URL, or null while loading. */
@@ -24,7 +25,7 @@ function useMosaicUrl(): string | null {
   useEffect(() => {
     let alive = true;
     let objectUrl: string | null = null;
-    loadB64Asset("/auth-mosaic.png.b64", "image/png")
+    loadB64Asset("/auth-mosaic.webp.b64", "image/webp")
       .then((u) => {
         if (!alive) return;
         objectUrl = u;
@@ -204,6 +205,11 @@ export default function AuthShell({
             <img
               src={mosaicUrl}
               alt="Pixel mosaic in lime, teal and cream on near-black"
+              width={1107}
+              height={1421}
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
               className="absolute inset-0 h-full w-full object-cover"
             />
           )}

@@ -5,7 +5,7 @@ export async function loadB64Asset(
   file: string,
   mimeType: string,
 ): Promise<string> {
-  const res = await fetch(file);
+  const res = await fetch(file, { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`asset failed to load: ${file}`);
   const b64 = (await res.text()).replace(/\s/g, "");
   const bin = atob(b64);
