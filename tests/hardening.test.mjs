@@ -128,3 +128,24 @@ test("store ownership + dedupe + wipe (in-memory backend)", async () => {
   const after = await store.listLinks("user-a");
   assert.ok(!after.some((l) => l.code === a.code));
 });
+
+const { friendlyClerkError, isVerificationExhausted } = await import(
+  "../src/lib/clerk.ts"
+);
+
+test("clerk errors: no-password account and exhausted OTP mapped", () => {
+  const strategy = {
+    errors: [{
+      code: "strategy_for_user_invalid",
+      message: "The verification strategy is not valid for this account",
+    }],
+  };
+  assert.match(friendlyClerkError(strategy), /doesn't have a password/);
+  assert.match(friendlyClerkError(strategy), /Google or Apple/);
+  assert.equal(isVerificationExhausted({ errors: [{ code: "verification_failed" }] }), true);
+  assert.equal(isVerificationExhausted({ errors: [{ code: "form_code_incorrect" }] }), false);
+  assert.match(
+    friendlyClerkError({ errors: [{ code: "verification_failed", message: "failed" }] }),
+    /Resend code/
+  );
+});

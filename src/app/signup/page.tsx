@@ -32,6 +32,7 @@ import { useOtpAttempts } from "@/components/auth/use-otp-attempts";
 import {
   friendlyClerkError,
   isClerkConfigured,
+  isVerificationExhausted,
 } from "@/lib/clerk";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -62,7 +63,28 @@ function SignupForm() {
   // Leaving the flow and coming back must never leave the button
   // stuck on "Creating account..." / "Verifying...".
   useStuckBusyReset(busy, () => setBusy(false));
-  const otpAttempts = useOtpAttempts("signupsleuth-otp-signup");
+  const otpAttempts = useOtpAttempts("signupsleuth-otp-signup", () => {
+    void freshCodeAfterLock();
+  });
+
+  // Lock expired: Clerk's old verification is exhausted after that
+  // many wrong tries, so prepare a fresh code automatically instead
+  // of letting the user retry a dead code forever.
+  async function freshCodeAfterLock() {
+    setCode("");
+    setError("");
+    try {
+      const { error: sendError } =
+        await signUp.verifications.sendEmailCode();
+      if (sendError) {
+        setError(friendlyClerkError(sendError));
+        return;
+      }
+      setNote("New code sent. Enter the fresh code from your email.");
+    } catch (err) {
+      setError(friendlyClerkError(err));
+    }
+  }
 
   // Email verification step, only shown when Clerk asks for it.
   const [needsVerification, setNeedsVerification] = useState(false);
@@ -261,7 +283,8 @@ function SignupForm() {
       return;
     }
     if (!otpAttempts.recordAttempt()) {
-      setError(otpAttempts.lockMessage || "Too many tries. Try again after 1 minute.");
+      // Single lockout message: the inline countdown under the boxes
+      // (plus the button timer). No second error box.
       return;
     }
     verifyingRef.current = true;
@@ -272,6 +295,22 @@ function SignupForm() {
           code: codeToVerify.trim(),
         });
       if (verifyError) {
+        if (isVerificationExhausted(verifyError)) {
+          // Dead verification: fresh code + cleared attempts so the
+          // next try can actually succeed.
+          otpAttempts.resetAttempts();
+          setCode("");
+          const { error: sendError } =
+            await signUp.verifications.sendEmailCode();
+          if (sendError) {
+            setError(friendlyClerkError(sendError));
+          } else {
+            setNote(
+              "Too many wrong tries on that code, so we sent a fresh one. Enter the new code."
+            );
+          }
+          return;
+        }
         setError(friendlyClerkError(verifyError));
         return;
       }
@@ -307,6 +346,7 @@ function SignupForm() {
         setError(friendlyClerkError(sendError));
         return;
       }
+      otpAttempts.resetAttempts();
       setNote("New code sent. Check your email.");
     } catch (err) {
       setError(friendlyClerkError(err));
@@ -489,7 +529,7 @@ function SignupForm() {
             </div>
           </AuthItem>
 
-          {errorBox}
+          {!otpAttempts.locked && errorBox}
           {noteBox}
 
           <AuthItem>

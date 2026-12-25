@@ -48,7 +48,10 @@ function save(key: string, state: StoredState) {
   }
 }
 
-export function useOtpAttempts(storageKey: string) {
+export function useOtpAttempts(storageKey: string, onUnlock?: () => void) {
+  const onUnlockRef = useRef(onUnlock);
+  onUnlockRef.current = onUnlock;
+  const wasLockedRef = useRef(false);
   const [secondsLeft, setSecondsLeft] = useState(0);
   const stateRef = useRef<StoredState>({ attempts: [], lockedUntil: 0 });
   const hydratedRef = useRef(false);
@@ -58,11 +61,23 @@ export function useOtpAttempts(storageKey: string) {
     const state = stateRef.current;
     state.attempts = state.attempts.filter((t) => now - t < WINDOW_MS);
     if (state.lockedUntil > now) {
+      wasLockedRef.current = true;
       setSecondsLeft(Math.ceil((state.lockedUntil - now) / 1000));
     } else {
       if (state.lockedUntil !== 0) {
+        // Lock expired: clear ALL attempts, not just aged-out ones.
+        // Attempts were spread over the minute, so ageing alone left
+        // 9 in the window and the next try re-locked instantly.
         state.lockedUntil = 0;
+        state.attempts = [];
         save(storageKey, state);
+        if (wasLockedRef.current) {
+          wasLockedRef.current = false;
+          // Clerk's verification is likely exhausted server-side after
+          // 10 wrong tries; let the caller prepare a fresh code so
+          // retrying actually works.
+          onUnlockRef.current?.();
+        }
       }
       setSecondsLeft(0);
     }

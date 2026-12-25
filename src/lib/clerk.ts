@@ -16,6 +16,53 @@ const RATE_LIMIT_SIGNS = [
   "rate_limit",
 ];
 
+const NO_PASSWORD_SIGNS = [
+  "strategy_for_user_invalid",
+  "verification strategy is not valid",
+  "strategy is not valid for this account",
+];
+
+const EXHAUSTED_SIGNS = [
+  "verification_failed",
+  "verification failed",
+  "too_many_attempts",
+  "too many attempts",
+  "verification_expired",
+  "code_expired",
+];
+
+/** True when Clerk has killed this verification (too many wrong tries
+ *  or expired): retrying the same code can never work, a fresh code
+ *  must be prepared. */
+export function isVerificationExhausted(err: unknown): boolean {
+  return EXHAUSTED_SIGNS.some((sign) => clerkHaystack(err).includes(sign));
+}
+
+function clerkHaystack(err: unknown): string {
+  let code = "";
+  const parts: string[] = [];
+  if (err && typeof err === "object") {
+    const e = err as {
+      code?: string;
+      message?: string;
+      longMessage?: string;
+      errors?: Array<{ code?: string; message?: string; longMessage?: string }>;
+    };
+    if (typeof e.code === "string") code = e.code;
+    if (typeof e.longMessage === "string") parts.push(e.longMessage);
+    if (typeof e.message === "string") parts.push(e.message);
+    if (Array.isArray(e.errors)) {
+      for (const sub of e.errors) {
+        if (!code && typeof sub.code === "string") code = sub.code;
+        if (typeof sub.longMessage === "string") parts.push(sub.longMessage);
+        if (typeof sub.message === "string") parts.push(sub.message);
+      }
+    }
+  }
+  if (err instanceof Error && err.message) parts.push(err.message);
+  return `${code} ${parts.join(" ")}`.toLowerCase();
+}
+
 const BREACH_SIGNS = [
   "data breach",
   "pwned",
@@ -45,32 +92,13 @@ export function friendlyClerkError(
   err: unknown,
   options?: { rateLimit?: string }
 ): string {
-  let code = "";
-  const parts: string[] = [];
-  if (err && typeof err === "object") {
-    const e = err as {
-      code?: string;
-      message?: string;
-      longMessage?: string;
-      errors?: Array<{
-        code?: string;
-        message?: string;
-        longMessage?: string;
-      }>;
-    };
-    if (typeof e.code === "string") code = e.code;
-    if (typeof e.longMessage === "string") parts.push(e.longMessage);
-    if (typeof e.message === "string") parts.push(e.message);
-    if (Array.isArray(e.errors)) {
-      for (const sub of e.errors) {
-        if (!code && typeof sub.code === "string") code = sub.code;
-        if (typeof sub.longMessage === "string") parts.push(sub.longMessage);
-        if (typeof sub.message === "string") parts.push(sub.message);
-      }
-    }
+  const haystack = clerkHaystack(err);
+  if (NO_PASSWORD_SIGNS.some((sign) => haystack.includes(sign))) {
+    return "This account doesn't have a password. It was created with Google or Apple, so continue with Google or Apple below.";
   }
-  if (err instanceof Error && err.message) parts.push(err.message);
-  const haystack = `${code} ${parts.join(" ")}`.toLowerCase();
+  if (EXHAUSTED_SIGNS.some((sign) => haystack.includes(sign))) {
+    return "That code can't be used anymore. Tap Resend code for a fresh one.";
+  }
   if (RATE_LIMIT_SIGNS.some((sign) => haystack.includes(sign))) {
     return (
       options?.rateLimit ??

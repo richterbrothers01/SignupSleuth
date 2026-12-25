@@ -61,10 +61,28 @@ export default function OtpInput({
   const rollsRef = useRef<number[]>(rolls);
   const prevValueRef = useRef<string>(value);
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  // Focus target queued until after the parent re-renders with the new
+  // digit. Focusing synchronously raced React: the next box's onFocus
+  // still saw the old activeIndex and bounced focus back to the box
+  // just typed in, so the next keypress replaced that digit instead
+  // of filling the next box.
+  const pendingFocusRef = useRef<number | null>(null);
+  const lastKeyRef = useRef<{ i: number; digit: string; at: number } | null>(null);
 
   const focusSlot = (i: number) => {
     const clamped = Math.max(0, Math.min(length - 1, i));
     inputRefs.current[clamped]?.focus();
+  };
+
+  const scheduleFocus = (i: number) => {
+    const clamped = Math.max(0, Math.min(length - 1, i));
+    pendingFocusRef.current = clamped;
+    window.requestAnimationFrame(() => {
+      focusSlot(clamped);
+      window.setTimeout(() => {
+        if (pendingFocusRef.current === clamped) pendingFocusRef.current = null;
+      }, 50);
+    });
   };
 
   // The one box the user is "in": next empty slot, or the last slot
@@ -156,14 +174,37 @@ export default function OtpInput({
     // a shake, never silently swallowed.
     if (/[a-zA-Z]/.test(raw)) onInvalidInput?.();
     const cleaned = raw.replace(/\D/g, "");
+    // Keydown already handled this exact keypress (some keyboards fire
+    // change even after preventDefault): one keypress, one digit.
+    const last = lastKeyRef.current;
+    if (
+      last &&
+      last.i === i &&
+      Date.now() - last.at < 100 &&
+      cleaned.endsWith(last.digit)
+    ) {
+      return;
+    }
     if (cleaned.length === 0) {
       // The user selected and deleted the digit.
       setDigit(i, "");
       return;
     }
+    if (cleaned.length > 1 && value[i] === undefined) {
+      // Autofill dropped the whole code into one box: spread it.
+      const digits = cleaned.slice(0, length - i).split("");
+      const next = value.split("");
+      while (next.length < length) next.push("");
+      digits.forEach((d, j) => { next[i + j] = d; });
+      let end = next.length;
+      while (end > 0 && next[end - 1] === "") end--;
+      onChange(next.slice(0, end).join(""));
+      scheduleFocus(i + digits.length);
+      return;
+    }
     const digit = cleaned.slice(-1);
     setDigit(i, digit);
-    if (i < length - 1) focusSlot(i + 1);
+    if (i < length - 1) scheduleFocus(i + 1);
   };
 
   const handleKeyDown = (
@@ -177,13 +218,23 @@ export default function OtpInput({
       onInvalidInput?.();
       return;
     }
+    if (/^[0-9]$/.test(e.key)) {
+      // Handle the digit here and stop the change event: exactly one
+      // digit lands in this box, then focus advances exactly one box
+      // after the digit renders.
+      e.preventDefault();
+      lastKeyRef.current = { i, digit: e.key, at: Date.now() };
+      setDigit(i, e.key);
+      if (i < length - 1) scheduleFocus(i + 1);
+      return;
+    }
     if (e.key === "Backspace") {
       e.preventDefault();
       if (value[i]) {
         setDigit(i, "");
       } else if (i > 0) {
         setDigit(i - 1, "");
-        focusSlot(i - 1);
+        scheduleFocus(i - 1);
       }
     } else if (e.key === "Delete") {
       e.preventDefault();
@@ -221,7 +272,7 @@ export default function OtpInput({
     let end = next.length;
     while (end > 0 && next[end - 1] === "") end--;
     onChange(next.slice(0, end).join(""));
-    focusSlot(Math.min(length - 1, i + digits.length - 1));
+    scheduleFocus(i + digits.length);
   };
 
   return (
@@ -254,7 +305,7 @@ export default function OtpInput({
             <div
               aria-hidden="true"
               className={`pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center text-white transition-[transform,opacity] ${
-                instant[i] ? "duration-0" : "duration-[450ms]"
+                instant[i] ? "duration-0" : "duration-[280ms]"
               } ease-[cubic-bezier(0.34,1.3,0.64,1)] ${
                 filled ? "opacity-100" : "opacity-0"
               }`}
@@ -286,6 +337,9 @@ export default function OtpInput({
               tabIndex={i === activeIndex ? 0 : -1}
               onFocus={() => {
                 setFocusIndex(i);
+                // A queued advance is legitimate even if activeIndex
+                // has not caught up with the new digit yet.
+                if (pendingFocusRef.current === i) return;
                 if (i !== activeIndex) focusSlot(activeIndex);
               }}
               onBlur={() => setFocusIndex(-1)}

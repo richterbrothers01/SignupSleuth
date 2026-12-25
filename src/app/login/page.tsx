@@ -22,6 +22,7 @@ import PasswordStrength from "@/components/auth/password-strength";
 import {
   friendlyClerkError,
   isClerkConfigured,
+  isVerificationExhausted,
 } from "@/lib/clerk";
 import { useStuckBusyReset } from "@/components/auth/use-stuck-busy";
 import { useOtpAttempts } from "@/components/auth/use-otp-attempts";
@@ -56,7 +57,36 @@ function LoginForm() {
   // the button stuck on "Signing in...": reset on pageshow, focus,
   // tab-visible, and after a 30s ceiling.
   useStuckBusyReset(busy, () => setBusy(false));
-  const otpAttempts = useOtpAttempts("signupsleuth-otp-reset");
+  const otpAttempts = useOtpAttempts("signupsleuth-otp-reset", () => {
+    void freshResetCodeAfterLock();
+  });
+
+  // Lock expired: the old reset verification is exhausted, prepare a
+  // fresh code automatically so retrying works.
+  async function freshResetCodeAfterLock() {
+    setResetCode("");
+    setError("");
+    try {
+      let { error: sendError } =
+        await signIn.resetPasswordEmailCode.sendCode();
+      if (sendError) {
+        const { error: createError } = await signIn.create({
+          identifier: identifier.trim(),
+        });
+        if (!createError) {
+          ({ error: sendError } =
+            await signIn.resetPasswordEmailCode.sendCode());
+        }
+      }
+      if (sendError) {
+        setError(friendlyClerkError(sendError));
+        return;
+      }
+      setResetNote("New code sent. Enter the fresh code from your email.");
+    } catch (err) {
+      setError(friendlyClerkError(err));
+    }
+  }
 
   // Forgot password flow: send a reset code, then code + new password.
   const [resetMode, setResetMode] = useState(false);
@@ -342,7 +372,7 @@ function LoginForm() {
       return;
     }
     if (!otpAttempts.recordAttempt()) {
-      setError(otpAttempts.lockMessage || "Too many tries. Try again after 1 minute.");
+      // Single lockout message: inline countdown + button timer only.
       return;
     }
     resettingRef.current = true;
@@ -353,6 +383,20 @@ function LoginForm() {
           code: resetCode.trim(),
         });
       if (verifyError) {
+        if (isVerificationExhausted(verifyError)) {
+          otpAttempts.resetAttempts();
+          setResetCode("");
+          const { error: sendError } =
+            await signIn.resetPasswordEmailCode.sendCode();
+          if (sendError) {
+            setError(friendlyClerkError(sendError));
+          } else {
+            setResetNote(
+              "Too many wrong tries on that code, so we sent a fresh one. Enter the new code."
+            );
+          }
+          return;
+        }
         setError(
           friendlyClerkError(verifyError, {
             rateLimit:
@@ -494,7 +538,7 @@ function LoginForm() {
             </>
           )}
 
-          {errorBox}
+          {!(resetSent && otpAttempts.locked) && errorBox}
           {noteBox}
 
           <AuthItem>
