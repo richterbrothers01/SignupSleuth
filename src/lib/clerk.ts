@@ -114,3 +114,20 @@ export function clerkErrorMessage(err: unknown): string {
   }
   return "Something went wrong. Try again.";
 }
+
+/**
+ * Safe diagnostic suffix for OAuth failures: Clerk error code + message,
+ * no secrets. Shown in the error box so a failed Google/Apple click
+ * reveals the exact cause instead of a generic message.
+ */
+export function clerkErrorDiagnostic(err: unknown): string {
+  if (!err || typeof err !== "object") return "";
+  const e = err as {
+    code?: string;
+    status?: number;
+    errors?: Array<{ code?: string; message?: string }>;
+  };
+  const code = e.code ?? e.errors?.[0]?.code ?? "";
+  const status = typeof e.status === "number" ? ` http=${e.status}` : "";
+  return code ? ` (code: ${code}${status})` : status ? ` (${status.trim()})` : "";
+}

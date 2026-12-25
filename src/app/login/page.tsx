@@ -19,7 +19,11 @@ import PasswordRules, {
   passwordValid,
 } from "@/components/auth/password-rules";
 import PasswordStrength from "@/components/auth/password-strength";
-import { friendlyClerkError, isClerkConfigured } from "@/lib/clerk";
+import {
+  clerkErrorDiagnostic,
+  friendlyClerkError,
+  isClerkConfigured,
+} from "@/lib/clerk";
 import { useStuckBusyReset } from "@/components/auth/use-stuck-busy";
 import { useOtpAttempts } from "@/components/auth/use-otp-attempts";
 
@@ -227,22 +231,34 @@ function LoginForm() {
         settled = true;
         window.clearTimeout(watchdog);
         console.error(`[auth] ${provider} SSO error`, ssoError);
-        setError(friendlyClerkError(ssoError));
+        setError(
+          friendlyClerkError(ssoError) + clerkErrorDiagnostic(ssoError)
+        );
         setBusy(false);
         return;
       }
-      // Success means the browser is leaving for the provider. If we are
-      // still here in 5s, the redirect was blocked: say so and reset
-      // instead of leaving "Signing in..." stuck forever.
-      window.setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        console.error(`[auth] ${provider} SSO returned but no redirect happened`);
-        setError(
-          `${provider} sign-in could not start. Try again, or use email and password.`
-        );
-        setBusy(false);
-      }, 5_000);
+      // Success means Clerk created the verification and should navigate
+      // to the provider. On the workers.dev host that navigation does
+      // not happen (sso() resolves with no error and the page stays), so
+      // navigate manually to the verification redirect URL Clerk
+      // returned. Assigning the same URL Clerk would use is harmless
+      // on hosts where its own navigation works.
+      const verification = signIn.firstFactorVerification;
+      const redirectURL = verification?.externalVerificationRedirectURL;
+      console.error(
+        `[auth] ${provider} SSO returned`,
+        { status: signIn.status, verificationStatus: verification?.status, hasRedirectURL: Boolean(redirectURL) }
+      );
+      if (redirectURL) {
+        window.location.assign(redirectURL.toString());
+        return;
+      }
+      settled = true;
+      window.clearTimeout(watchdog);
+      setError(
+        `${provider} sign-in could not start (status: ${signIn.status}, verification: ${verification?.status ?? "none"}, no redirect URL). Try again, or use email and password.`
+      );
+      setBusy(false);
     } catch (err) {
       if (settled) return;
       settled = true;
