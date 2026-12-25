@@ -30,7 +30,6 @@ import {
 import { useStuckBusyReset } from "@/components/auth/use-stuck-busy";
 import { useOtpAttempts } from "@/components/auth/use-otp-attempts";
 import {
-  clerkErrorDiagnostic,
   friendlyClerkError,
   isClerkConfigured,
 } from "@/lib/clerk";
@@ -382,7 +381,6 @@ function SignupForm() {
     // and a relative path can be rejected/hang silently on a new host
     // (sign.upsleuth.workers.dev). Never sit stuck: if Clerk neither
     // redirects nor errors within 15s, surface an error and reset.
-    const origin = window.location.origin;
     let settled = false;
     const watchdog = window.setTimeout(() => {
       if (settled) return;
@@ -394,10 +392,14 @@ function SignupForm() {
       setBusy(false);
     }, 15_000);
     try {
+      // Clear any stale attempt first: sso() reuses an existing
+      // sign-in/sign-up resource, and a leftover needs_identifier
+      // attempt makes it resolve without starting OAuth (no redirect).
+      await signUp.reset();
       const { error: ssoError } = await signUp.sso({
         strategy,
-        redirectUrl: `${origin}/dashboard`,
-        redirectCallbackUrl: `${origin}/sso-callback`,
+        redirectUrl: "/dashboard",
+        redirectCallbackUrl: "/sso-callback",
       });
       if (settled) return;
       if (ssoError) {
@@ -405,7 +407,7 @@ function SignupForm() {
         window.clearTimeout(watchdog);
         console.error(`[auth] ${provider} SSO error`, ssoError);
         setError(
-          friendlyClerkError(ssoError) + clerkErrorDiagnostic(ssoError)
+          friendlyClerkError(ssoError)
         );
         setBusy(false);
         return;
@@ -429,7 +431,7 @@ function SignupForm() {
       settled = true;
       window.clearTimeout(watchdog);
       setError(
-        `${provider} sign-in could not start (status: ${signUp.status}, verification: ${verification?.status ?? "none"}, no redirect URL). Try again, or use email and password.`
+        `${provider} sign-in could not start. Try again, or use email and password.`
       );
       setBusy(false);
     } catch (err) {
