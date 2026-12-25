@@ -38,6 +38,25 @@ export function isVerificationExhausted(err: unknown): boolean {
   return EXHAUSTED_SIGNS.some((sign) => clerkHaystack(err).includes(sign));
 }
 
+/** True when Clerk rate-limited the request. On an OTP verify this is
+ *  how Clerk reports its per-verification attempt cap (hit after only
+ *  a few wrong tries, well before our 10/min client lockout), so the
+ *  verify paths treat it like an exhausted verification and auto-send
+ *  a fresh code instead of showing a dead-end message. */
+export function isRateLimited(err: unknown): boolean {
+  return RATE_LIMIT_SIGNS.some((sign) => clerkHaystack(err).includes(sign));
+}
+
+/** Seconds until Clerk allows a retry, when the error carries it
+ *  (`retryAfter` on ClerkAPIResponseError). Null when unknown. */
+export function clerkRetryAfterSeconds(err: unknown): number | null {
+  if (!err || typeof err !== "object") return null;
+  const e = err as { retryAfter?: unknown; errors?: Array<{ meta?: { retryAfter?: unknown } }> };
+  const raw = e.retryAfter ?? e.errors?.[0]?.meta?.retryAfter;
+  const n = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
+  return Number.isFinite(n) && n > 0 ? Math.ceil(n) : null;
+}
+
 function clerkHaystack(err: unknown): string {
   let code = "";
   const parts: string[] = [];
@@ -80,9 +99,9 @@ const BREACH_SIGNS = [
  * because the code is what identifies a breached password
  * (`form_password_pwned`) even when the wording differs.
  *
- * - Rate limit: plain "wait a minute" wording. The default text is the
- *   signup flow's ("tap Resend code for a fresh one"); pass
- *   `options.rateLimit` for a flow with its own wording (login reset).
+ * - Rate limit: exact countdown when Clerk sends `retryAfter`,
+ *   otherwise "try again in a minute". Pass `options.rateLimit` for a
+ *   flow with its own wording.
  * - Breached password: tells the user to pick a different password.
  *   Callers keep the user on the password step and never clear the
  *   field when this fires.
@@ -100,10 +119,11 @@ export function friendlyClerkError(
     return "That code can't be used anymore. Tap Resend code for a fresh one.";
   }
   if (RATE_LIMIT_SIGNS.some((sign) => haystack.includes(sign))) {
-    return (
-      options?.rateLimit ??
-      "Too many tries. Wait a minute, then tap Resend code for a fresh one."
-    );
+    if (options?.rateLimit) return options.rateLimit;
+    const secs = clerkRetryAfterSeconds(err);
+    return secs
+      ? `Too many tries. Try again after ${secs} second${secs === 1 ? "" : "s"}.`
+      : "Too many tries. Try again in a minute.";
   }
   if (BREACH_SIGNS.some((sign) => haystack.includes(sign))) {
     return "This password has appeared in a data breach. Pick a different password.";

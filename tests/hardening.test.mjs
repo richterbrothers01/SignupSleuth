@@ -129,7 +129,7 @@ test("store ownership + dedupe + wipe (in-memory backend)", async () => {
   assert.ok(!after.some((l) => l.code === a.code));
 });
 
-const { friendlyClerkError, isVerificationExhausted } = await import(
+const { friendlyClerkError, isRateLimited, clerkRetryAfterSeconds, isVerificationExhausted } = await import(
   "../src/lib/clerk.ts"
 );
 
@@ -147,5 +147,19 @@ test("clerk errors: no-password account and exhausted OTP mapped", () => {
   assert.match(
     friendlyClerkError({ errors: [{ code: "verification_failed", message: "failed" }] }),
     /Resend code/
+  );
+  // Clerk's per-verification attempt cap surfaces as a rate limit after
+  // only a few wrong tries: verify paths auto-resend on this.
+  assert.equal(isRateLimited({ errors: [{ code: "too_many_requests" }] }), true);
+  assert.equal(isRateLimited({ errors: [{ code: "form_code_incorrect" }] }), false);
+  assert.equal(clerkRetryAfterSeconds({ retryAfter: 42 }), 42);
+  assert.equal(clerkRetryAfterSeconds({}), null);
+  assert.match(
+    friendlyClerkError({ retryAfter: 42, errors: [{ code: "too_many_requests" }] }),
+    /after 42 seconds/
+  );
+  assert.doesNotMatch(
+    friendlyClerkError({ errors: [{ code: "too_many_requests" }] }),
+    /Wait a minute, then tap Resend/
   );
 });

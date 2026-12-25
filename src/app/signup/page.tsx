@@ -32,6 +32,7 @@ import { useOtpAttempts } from "@/components/auth/use-otp-attempts";
 import {
   friendlyClerkError,
   isClerkConfigured,
+  isRateLimited,
   isVerificationExhausted,
 } from "@/lib/clerk";
 
@@ -295,7 +296,7 @@ function SignupForm() {
           code: codeToVerify.trim(),
         });
       if (verifyError) {
-        if (isVerificationExhausted(verifyError)) {
+        if (isVerificationExhausted(verifyError) || isRateLimited(verifyError)) {
           // Dead verification: fresh code + cleared attempts so the
           // next try can actually succeed.
           otpAttempts.resetAttempts();
@@ -306,7 +307,7 @@ function SignupForm() {
             setError(friendlyClerkError(sendError));
           } else {
             setNote(
-              "Too many wrong tries on that code, so we sent a fresh one. Enter the new code."
+              "That code expired after too many wrong tries. New code sent."
             );
           }
           return;
@@ -321,7 +322,19 @@ function SignupForm() {
         setError("That code did not work. Check your email and try again.");
       }
     } catch (err) {
-      setError(friendlyClerkError(err));
+      if (isVerificationExhausted(err) || isRateLimited(err)) {
+        otpAttempts.resetAttempts();
+        setCode("");
+        const { error: sendError } =
+          await signUp.verifications.sendEmailCode();
+        if (sendError) setError(friendlyClerkError(sendError));
+        else
+          setNote(
+            "That code expired after too many wrong tries. New code sent."
+          );
+      } else {
+        setError(friendlyClerkError(err));
+      }
     } finally {
       verifyingRef.current = false;
       setBusy(false);

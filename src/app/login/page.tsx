@@ -22,6 +22,7 @@ import PasswordStrength from "@/components/auth/password-strength";
 import {
   friendlyClerkError,
   isClerkConfigured,
+  isRateLimited,
   isVerificationExhausted,
 } from "@/lib/clerk";
 import { useStuckBusyReset } from "@/components/auth/use-stuck-busy";
@@ -383,7 +384,7 @@ function LoginForm() {
           code: resetCode.trim(),
         });
       if (verifyError) {
-        if (isVerificationExhausted(verifyError)) {
+        if (isVerificationExhausted(verifyError) || isRateLimited(verifyError)) {
           otpAttempts.resetAttempts();
           setResetCode("");
           const { error: sendError } =
@@ -392,17 +393,12 @@ function LoginForm() {
             setError(friendlyClerkError(sendError));
           } else {
             setResetNote(
-              "Too many wrong tries on that code, so we sent a fresh one. Enter the new code."
+              "That code expired after too many wrong tries. New code sent."
             );
           }
           return;
         }
-        setError(
-          friendlyClerkError(verifyError, {
-            rateLimit:
-              "Too many tries. Wait a minute, then ask for a fresh code.",
-          })
-        );
+        setError(friendlyClerkError(verifyError));
         return;
       }
       const { error: submitError } =
@@ -414,12 +410,7 @@ function LoginForm() {
         // plainly, the user stays on the reset step, the password field
         // is left untouched so it can be edited in place, and nothing
         // advances until submitPassword succeeds.
-        setError(
-          friendlyClerkError(submitError, {
-            rateLimit:
-              "Too many tries. Wait a minute, then ask for a fresh code.",
-          })
-        );
+        setError(friendlyClerkError(submitError));
         return;
       }
       if (signIn.status === "complete") {
@@ -429,11 +420,19 @@ function LoginForm() {
         setError("That code did not work. Check your email and try again.");
       }
     } catch (err) {
-      setError(
-        friendlyClerkError(err, {
-          rateLimit: "Too many tries. Wait a minute, then ask for a fresh code.",
-        })
-      );
+      if (isVerificationExhausted(err) || isRateLimited(err)) {
+        otpAttempts.resetAttempts();
+        setResetCode("");
+        const { error: sendError } =
+          await signIn.resetPasswordEmailCode.sendCode();
+        if (sendError) setError(friendlyClerkError(sendError));
+        else
+          setResetNote(
+            "That code expired after too many wrong tries. New code sent."
+          );
+      } else {
+        setError(friendlyClerkError(err));
+      }
     } finally {
       resettingRef.current = false;
       setBusy(false);
