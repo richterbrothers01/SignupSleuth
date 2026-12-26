@@ -146,8 +146,12 @@ export const DEFAULT_SETTINGS: UserSettings = {
   slackPing: false,
 };
 
+export class LinkLimitError extends Error {
+  constructor() { super("Link limit reached."); this.name = "LinkLimitError"; }
+}
+
 export interface Store {
-  createLink(input: CreateLinkInput, userId: string): Promise<LinkRecord>;
+  createLink(input: CreateLinkInput, userId: string, limit?: number): Promise<LinkRecord>;
   listLinks(userId: string): Promise<LinkRecord[]>;
   getLinkByCode(code: string): Promise<LinkRecord | null>;
   deleteLink(code: string, userId: string): Promise<boolean>;
@@ -411,7 +415,7 @@ async function clickCounts(
 }
 
 const neonStore: Store = {
-  async createLink(input, userId) {
+  async createLink(input, userId, limit) {
     const sql = getSql();
     if (!sql) throw new Error("Neon is not configured.");
     // A link may only join a group its owner owns. Attaching to someone
@@ -441,24 +445,41 @@ const neonStore: Store = {
     }
     let rows: LinkRow[];
     try {
-      rows = (await sql`
+      // Atomic limit enforcement (CodeRabbit CWE-362): advisory lock +
+      // count-guarded insert in ONE transaction. Parallel creators for
+      // the same user serialize on the lock; the insert statement's
+      // snapshot is taken after the lock is held, so its count includes
+      // any creator that committed before it. No separate count check
+      // in the route can be raced past the free-plan limit.
+      const insert = sql`
         insert into links (code, destination, name, channel, user_id, group_id)
-        values (
+        select
           ${code},
           ${input.destination.trim()},
           ${(input.name ?? "").trim()},
           ${input.channel ?? "Other"},
           ${userId},
           ${groupId}
-        )
+        where ${limit ?? null}::int is null
+           or (select count(*) from links where user_id = ${userId}) < ${limit ?? null}::int
         returning *
-      `) as LinkRow[];
+      `;
+      rows = (
+        limit === undefined
+          ? await insert
+          : (
+              await sql.transaction([
+                sql`select pg_advisory_xact_lock(hashtext(${userId}))`,
+                insert,
+              ])
+            )[1]
+      ) as LinkRow[];
     } catch (error) {
       throw new Error(
         error instanceof Error ? error.message : "Could not create link."
       );
     }
-    if (rows.length === 0) throw new Error("Could not create link.");
+    if (rows.length === 0) throw new LinkLimitError();
     return toLinkRecord(rows[0], 0);
   },
 
@@ -946,8 +967,10 @@ function findMemoryLink(code: string): { userId: string; link: LinkRecord } | nu
 }
 
 const memoryStore: Store = {
-  async createLink(input, userId) {
+  async createLink(input, userId, limit) {
     const state = getMemoryUser(userId);
+    // No await between count and insert: atomic in JS event loop.
+    if (limit !== undefined && state.links.length >= limit) throw new LinkLimitError();
     if (input.groupId) {
       const group = state.groups.find((g) => g.id === input.groupId);
       if (!group) throw new Error("That group does not exist.");

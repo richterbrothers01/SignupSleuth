@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@clerk/nextjs/server";
-import { getStore, isDemoMode } from "@/lib/store";
+import { getStore, isDemoMode, LinkLimitError } from "@/lib/store";
 import { checkDestination } from "@/lib/url-check";
 import { SHORT_LINK_HOST } from "@/lib/short-link";
 import { apiError, logApiError } from "@/lib/api-log";
@@ -244,7 +244,8 @@ export async function POST(request: NextRequest) {
         channel: channelValue,
         groupId: groupIdValue,
       },
-      userId
+      userId,
+      FREE_LINK_LIMIT
     );
 
     const url = `${SHORT_LINK_HOST}/r/${link.code}`;
@@ -253,6 +254,14 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (err) {
+    if (err instanceof LinkLimitError) {
+      return NextResponse.json(
+        {
+          error: `Free plan allows ${FREE_LINK_LIMIT} links. Upgrade to Pro for unlimited links.`,
+        },
+        { status: 403 }
+      );
+    }
     return apiError("POST /api/links", err, "Could not create link.");
   }
 }

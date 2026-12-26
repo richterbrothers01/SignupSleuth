@@ -163,3 +163,32 @@ test("clerk errors: no-password account and exhausted OTP mapped", () => {
     /Wait a minute, then tap Resend/
   );
 });
+
+test("link limit: atomic in store, parallel creates cannot exceed", async () => {
+  delete process.env.DATABASE_URL;
+  const store = getStore();
+  const user = "limit-user-" + Math.random();
+  const results = await Promise.allSettled(
+    Array.from({ length: 20 }, (_, i) =>
+      store.createLink({ destination: "https://example.com/" + i, channel: "Other" }, user, 15)
+    )
+  );
+  // Demo seed adds 4 links, so only 11 of 20 may succeed.
+  const ok = results.filter((r) => r.status === "fulfilled").length;
+  assert.equal(ok, 11);
+  assert.equal((await store.listLinks(user)).length, 15);
+});
+
+test("SSRF: hostname resolving to private IP rejected (DoH guard)", async () => {
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("cloudflare-dns.com")) {
+      return new Response(JSON.stringify({ Answer: [{ type: 1, data: "169.254.169.254" }] }), { headers: { "content-type": "application/dns-json" } });
+    }
+    throw new Error("destination fetch must not happen");
+  };
+  try {
+    const r = await checkDestination("https://rebind.example.com/");
+    assert.equal(r.ok, false);
+  } finally { globalThis.fetch = orig; }
+});

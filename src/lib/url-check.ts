@@ -18,14 +18,15 @@
  *   Safe Browsing malware check (no key, no blocklist lookup). A page
  *   that loads and returns HTML passes, even if its content is
  *   untrustworthy.
- * - DNS rebinding is NOT fully prevented: a public hostname that
- *   resolves to a private IP would still be fetched. There is no
- *   reliable DNS-resolution API guaranteed in the Cloudflare Workers
- *   runtime (no node:dns), and even where resolution is possible, the
- *   fetch re-resolves (TOCTOU), so a pre-check could not pin the
- *   answer. The literal-IP and redirect checks above are what can be
- *   enforced here; the fetch itself runs in Cloudflare/Vercel's
- *   network, not next to our database.
+ * - DNS rebinding: hostnames are resolved via DNS-over-HTTPS before
+ *   fetching (and on every redirect hop); if any A/AAAA answer is a
+ *   private/reserved address the check refuses. Residual TOCTOU: the
+ *   fetch re-resolves, so a TTL-0 rebinding record could still flip
+ *   between check and fetch. That cannot be pinned from Workers
+ *   (no node:dns / custom resolver); the fetch runs in
+ *   Cloudflare/Vercel's network, not next to our database. If DoH
+ *   itself is unreachable the literal checks still apply and the
+ *   fetch proceeds (availability over a false block).
  */
 
 export type UrlCheckResult =
@@ -227,6 +228,40 @@ async function readHead(body: ReadableStream<Uint8Array> | null): Promise<string
   return text;
 }
 
+
+/**
+ * Resolve a hostname via Cloudflare DNS-over-HTTPS and refuse if any
+ * answer is private/reserved (DNS-rebinding guard, CWE-918). IP
+ * literals skip this (already judged literally). DoH failure returns
+ * null (proceed): a resolver outage must not block all link creation.
+ */
+async function dnsResolvesPrivate(hostname: string): Promise<boolean> {
+  const h = hostname.toLowerCase().replace(/\.$/, "");
+  if (h.includes(":") || /^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return false;
+  try {
+    const answers: string[] = [];
+    for (const type of ["A", "AAAA"]) {
+      const res = await fetch(
+        `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(h)}&type=${type}`,
+        {
+          headers: { accept: "application/dns-json" },
+          signal: AbortSignal.timeout(3000),
+        }
+      );
+      if (!res.ok) return false;
+      const data = (await res.json()) as {
+        Answer?: Array<{ type: number; data: string }>;
+      };
+      for (const a of data.Answer ?? []) {
+        if (a.type === 1 || a.type === 28) answers.push(a.data);
+      }
+    }
+    return answers.some((ip) => isPrivateHostname(ip));
+  } catch {
+    return false;
+  }
+}
+
 export async function checkDestination(raw: string): Promise<UrlCheckResult> {
   let url: URL;
   try {
@@ -247,6 +282,9 @@ export async function checkDestination(raw: string): Promise<UrlCheckResult> {
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
       return { ok: false, error: "That address did not answer in time." };
+    }
+    if (await dnsResolvesPrivate(current.hostname)) {
+      return { ok: false, error: "That address is not a public web page." };
     }
     try {
       res = await fetch(current.toString(), {
