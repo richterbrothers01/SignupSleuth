@@ -15,14 +15,14 @@ import type { NextConfig } from "next";
 //   nonces, dropping 'unsafe-inline'/'unsafe-eval').
 const contentSecurityPolicyReportOnly = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com https://us.i.posthog.com https://us-assets.i.posthog.com",
   "style-src 'self' 'unsafe-inline' https://*.clerk.accounts.dev https://*.clerk.com",
   // blob: is the decoded auth-mosaic image; the rest are avatar/flag CDNs
   // already used by the UI.
-  "img-src 'self' data: blob: https://img.clerk.com https://flagcdn.com https://ui-avatars.com https://hatscripts.github.io",
+  "img-src 'self' data: blob: https://img.clerk.com https://flagcdn.com https://ui-avatars.com https://hatscripts.github.io https://us.i.posthog.com https://us-assets.i.posthog.com",
   // next/font/google self-hosts Inter + JetBrains Mono at build time.
   "font-src 'self' data:",
-  "connect-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://*.clerk-telemetry.com https://challenges.cloudflare.com https://api.github.com",
+  "connect-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://*.clerk-telemetry.com https://challenges.cloudflare.com https://api.github.com https://us.i.posthog.com https://us-assets.i.posthog.com",
   "frame-src https://challenges.cloudflare.com https://*.clerk.accounts.dev https://*.clerk.com",
   "worker-src 'self' blob:",
   "manifest-src 'self'",
