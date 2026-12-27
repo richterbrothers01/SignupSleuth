@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { SkeletonBar } from "@/components/dashboard/Skeleton";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -81,7 +82,6 @@ function dailyBuckets(from: Date, to: Date) {
  * arrives. Bar heights match the text line heights they stand in for.
  */
 function AnalyticsSkeleton() {
-  const bar = "animate-pulse rounded-md bg-white/10";
   const card =
     "rounded-2xl border border-white/10 bg-white/[0.03] p-5 sm:p-6";
   return (
@@ -91,22 +91,22 @@ function AnalyticsSkeleton() {
       </span>
       {/* Filters */}
       <div aria-hidden="true" className="mb-4 flex flex-wrap items-center gap-3">
-        <div className={`${bar} h-[38px] w-44`} />
-        <div className={`${bar} h-[38px] w-56`} />
+        <SkeletonBar className="h-[38px] w-44" />
+        <SkeletonBar className="h-[38px] w-56" />
       </div>
       {/* Totals row */}
       <div aria-hidden="true" className="mb-4 grid grid-cols-3 gap-3">
         {["Signups", "Clicks", "Conversion"].map((label) => (
           <div key={label} className={card}>
-            <div className={`${bar} h-4 w-16 max-w-full`} />
-            <div className={`${bar} mt-2 h-7 w-14 max-w-full sm:h-8`} />
+            <SkeletonBar className="h-4 w-16 max-w-full" />
+            <SkeletonBar className="mt-2 h-7 w-14 max-w-full sm:h-8" />
           </div>
         ))}
       </div>
       {/* Via link vs via field */}
       <div aria-hidden="true" className={`mb-4 ${card}`}>
-        <div className={`${bar} h-4 w-40 max-w-full`} />
-        <div className={`${bar} mt-3 h-5 w-64 max-w-full`} />
+        <SkeletonBar className="h-4 w-40 max-w-full" />
+        <SkeletonBar className="mt-3 h-5 w-64 max-w-full" />
       </div>
       {/* Chart cards */}
       {[0, 1].map((i) => (
@@ -115,10 +115,10 @@ function AnalyticsSkeleton() {
           aria-hidden="true"
           className={i === 0 ? `mb-4 ${card}` : card}
         >
-          <div className={`${bar} h-7 w-48 max-w-full`} />
-          <div className={`${bar} mt-0.5 h-4 w-32 max-w-full`} />
-          {i === 1 && <div className={`${bar} mt-4 h-4 w-40 max-w-full`} />}
-          <div className={`${bar} mt-4 h-[260px] w-full`} />
+          <SkeletonBar className="h-7 w-48 max-w-full" />
+          <SkeletonBar className="mt-0.5 h-4 w-32 max-w-full" />
+          {i === 1 && <SkeletonBar className="mt-4 h-4 w-40 max-w-full" />}
+          <SkeletonBar className="mt-4 h-[260px] w-full" />
         </div>
       ))}
     </div>
