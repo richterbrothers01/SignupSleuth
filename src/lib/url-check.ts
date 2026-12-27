@@ -470,6 +470,98 @@ export function findSignupAnchors(html: string, base: URL): string[] {
 }
 
 /**
+ * Our own deployment hosts, mapped to a mirror host serving the same
+ * app. A Cloudflare Worker fetching its own workers.dev hostname
+ * gets a 404 (the subrequest never reaches the Worker), so checking
+ * sign.upsleuth.workers.dev from inside itself falsely rejected a
+ * homepage that loads fine for everyone else. For these hosts the
+ * same path is verified on the mirror instead, and the destination
+ * stays on the host the user typed.
+ */
+const OWN_HOST_MIRRORS: Record<string, string> = {
+  "sign.upsleuth.workers.dev": "signupsleuth.vercel.app",
+  "signupsleuth.workers.dev": "signupsleuth.vercel.app",
+  "signupsleuth.vercel.app": "sign.upsleuth.workers.dev",
+};
+
+function normalizeHtml(html: string): string {
+  return html
+    .toLowerCase()
+    // SPA shells often differ per route only in canonical/og URLs.
+    .replace(/https?:\/\/[^\s"'<>]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Is this probed page really a signup page, or an SPA fallback shell?
+ * Many SPAs answer 200 with the identical homepage shell for every
+ * path (xforgegit.vercel.app/signup is byte-identical to its
+ * homepage and has no signup at all), so a 200 alone proves
+ * nothing. A probed page counts only if its static HTML differs
+ * from the homepage AND carries real signup signals: a password /
+ * new-password field, a signup form action, or an email field /
+ * form alongside sign-up / register / create-account wording.
+ * Anchor-linked signup pages are not judged here — the site itself
+ * links there, which is evidence a client-rendered route is real.
+ */
+export function isVerifiedSignupPage(
+  html: string | undefined,
+  homepageHtml?: string
+): boolean {
+  if (!html) return false;
+  if (homepageHtml && normalizeHtml(html) === normalizeHtml(homepageHtml)) {
+    return false; // SPA fallback: same shell as the homepage.
+  }
+  const h = html.toLowerCase();
+  const title = h.match(/<title[^>]*>([^<]*)<\/title>/)?.[1] ?? "";
+  const signupWording =
+    /\b(sign[ -]?up|register|registration|create (an |your )?account|join (now|free|us)|get started)\b/.test(h);
+  const hasPassword =
+    /<input[^>]*type\s*=\s*["']?password/.test(h) ||
+    /autocomplete\s*=\s*["']new-password/.test(h);
+  const hasEmail = /<input[^>]*type\s*=\s*["']?email/.test(h);
+  const hasForm = /<form[\s>]/.test(h);
+  const formActionSignup =
+    /<form[^>]*action\s*=\s*["'][^"']*(sign[-_]?up|register|join)/.test(h);
+  const titleSignup =
+    /\b(sign[ -]?up|register|create (an |your )?account|join)\b/.test(title);
+
+  if (hasPassword || formActionSignup) return true;
+  if (hasEmail && signupWording) return true;
+  if (titleSignup && (hasForm || hasEmail)) return true;
+  return false;
+}
+
+/** Probe common signup paths on an origin. Every probe failure
+ *  (404, timeout, unreachable, unverified SPA shell) is ignored — a
+ *  missing /register must never reject a site whose homepage or
+ *  /signup loads, and a 200 shell must never count as found. */
+async function probeSignupPaths(
+  origin: string,
+  exclude: Set<string> = new Set(),
+  homepageHtml?: string
+): Promise<{ destination: string; title?: string } | null> {
+  for (const path of SIGNUP_PROBE_PATHS) {
+    const candidate = new URL(path, origin).toString();
+    if (exclude.has(candidate)) continue;
+    const check = await checkDestination(candidate, {
+      timeoutMs: 4000,
+      maxBodyBytes: 256 * 1024,
+    });
+    if (
+      check.ok &&
+      check.finalUrl &&
+      isSignupPath(new URL(check.finalUrl).pathname) &&
+      isVerifiedSignupPage(check.html, homepageHtml)
+    ) {
+      return { destination: candidate, title: check.title };
+    }
+  }
+  return null;
+}
+
+/**
  * Resolve what the user typed to the page people actually sign up on.
  * Domain/root input: fetch the homepage (SSRF-safe checkDestination),
  * follow its signup button if present, else probe common signup
@@ -478,6 +570,11 @@ export function findSignupAnchors(html: string, base: URL): string[] {
  * snippet capture is site-wide on our own site, but on customer
  * sites the snippet lives on the signup page, so landing there
  * matters and the user should know.
+ *
+ * Resilience: anchor/probe failures are always ignored, never a
+ * rejection. Even a homepage that fails to load (404, bot-block,
+ * timeout) only rejects after the signup probes also fail — if
+ * /signup itself loads, that is the destination.
  */
 export async function detectSignupDestination(
   raw: string
@@ -490,8 +587,29 @@ export async function detectSignupDestination(
     return { ok: false, error: "That is not a valid web address." };
   }
 
+  const explicitPath = url.pathname !== "/" && url.pathname !== "";
+
+  // Own hosts: verify the same path on the mirror deployment (see
+  // OWN_HOST_MIRRORS — self-fetch 404s). Root input lands on our
+  // known /signup route.
+  const mirror = OWN_HOST_MIRRORS[url.hostname.toLowerCase()];
+  if (mirror) {
+    const targetPath = explicitPath ? url.pathname + url.search : "/signup";
+    const destination = url.origin + targetPath;
+    const check = await checkDestination(`https://${mirror}${targetPath}`, {
+      timeoutMs: 5000,
+    });
+    if (!check.ok && explicitPath) return check;
+    return {
+      ok: true,
+      destination,
+      detected: isSignupPath(targetPath),
+      title: check.ok ? check.title : undefined,
+    };
+  }
+
   // Explicit path (signup page or anything else): respect it.
-  if (url.pathname !== "/" && url.pathname !== "") {
+  if (explicitPath) {
     const check = await checkDestination(normalized);
     if (!check.ok) return check;
     return {
@@ -505,7 +623,19 @@ export async function detectSignupDestination(
   const home = await checkDestination(normalized, {
     maxBodyBytes: 256 * 1024,
   });
-  if (!home.ok) return home;
+  if (!home.ok) {
+    // Homepage did not load from here, but the signup page might
+    // (homepage 404/bot-block/self-fetch quirks). Probe before
+    // rejecting; policy errors (private host, bad scheme) skip
+    // probing and reject as-is.
+    if (/did not load|did not answer|could not be reached/.test(home.error)) {
+      const probed = await probeSignupPaths(url.origin);
+      if (probed) {
+        return { ok: true, destination: probed.destination, detected: true, title: probed.title };
+      }
+    }
+    return home;
+  }
   const homeUrl = new URL(home.finalUrl ?? normalized);
   // Homepage redirected straight to a signup page: done.
   if (isSignupPath(homeUrl.pathname)) {
@@ -530,18 +660,14 @@ export async function detectSignupDestination(
     }
   }
 
-  for (const path of SIGNUP_PROBE_PATHS) {
-    const candidate = new URL(path, homeUrl.origin).toString();
-    if (candidates.includes(candidate)) continue;
-    const check = await checkDestination(candidate, { timeoutMs: 4000 });
-    if (check.ok && check.finalUrl && isSignupPath(new URL(check.finalUrl).pathname)) {
-      return {
-        ok: true,
-        destination: candidate,
-        detected: true,
-        title: check.title ?? home.title,
-      };
-    }
+  const probed = await probeSignupPaths(homeUrl.origin, new Set(candidates), home.html);
+  if (probed) {
+    return {
+      ok: true,
+      destination: probed.destination,
+      detected: true,
+      title: probed.title ?? home.title,
+    };
   }
 
   return {

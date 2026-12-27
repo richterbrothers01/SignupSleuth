@@ -9,7 +9,7 @@ const { validatedUsername, normalizeUsername, usernameError, nameError } = await
 const { checkRateLimit, clientIp, throttleOnce } = await import(
   "../src/lib/rate-limit.ts"
 );
-const { checkDestination } = await import("../src/lib/url-check.ts");
+const { checkDestination, detectSignupDestination } = await import("../src/lib/url-check.ts");
 const { randomCode, getStore, ATTEMPT_ID_RE } = await import(
   "../src/lib/store.ts"
 );
@@ -191,4 +191,95 @@ test("SSRF: hostname resolving to private IP rejected (DoH guard)", async () => 
     const r = await checkDestination("https://rebind.example.com/");
     assert.equal(r.ok, false);
   } finally { globalThis.fetch = orig; }
+});
+
+// Mock fetch for detection tests: DoH answers empty (public), page
+// responses come from the supplied map of url -> status/html.
+function mockFetch(pages) {
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("cloudflare-dns.com")) {
+      return new Response(JSON.stringify({ Answer: [] }), { headers: { "content-type": "application/dns-json" } });
+    }
+    const page = pages[u];
+    if (!page) return new Response("not found", { status: 404, headers: { "content-type": "text/html" } });
+    return new Response(page.html ?? "<html><head><title>T</title></head></html>", {
+      status: page.status ?? 200,
+      headers: { "content-type": "text/html" },
+    });
+  };
+  return () => { globalThis.fetch = orig; };
+}
+
+test("detect: probe 404s ignored, homepage fallback when no signup page", async () => {
+  const restore = mockFetch({ "https://example.com/": {} });
+  try {
+    const r = await detectSignupDestination("example.com");
+    assert.equal(r.ok, true);
+    assert.equal(r.destination, "https://example.com/");
+    assert.equal(r.detected, false);
+    assert.ok(r.warning);
+  } finally { restore(); }
+});
+
+test("detect: homepage 404 but /signup loads -> signup destination", async () => {
+  const restore = mockFetch({ "https://example.com/signup": { html: '<html><head><title>Sign up</title></head><body><form><input type="email"><input type="password"></form></body></html>' } });
+  try {
+    const r = await detectSignupDestination("example.com");
+    assert.equal(r.ok, true);
+    assert.equal(r.destination, "https://example.com/signup");
+    assert.equal(r.detected, true);
+  } finally { restore(); }
+});
+
+test("detect: own workers.dev host verified via mirror, lands on /signup", async () => {
+  // Self-fetch would 404; only the mirror host answers in this mock.
+  const restore = mockFetch({ "https://signupsleuth.vercel.app/signup": {} });
+  try {
+    const r = await detectSignupDestination("sign.upsleuth.workers.dev");
+    assert.equal(r.ok, true);
+    assert.equal(r.destination, "https://sign.upsleuth.workers.dev/signup");
+    assert.equal(r.detected, true);
+  } finally { restore(); }
+});
+
+test("detect: dead site still rejected after probes fail", async () => {
+  const restore = mockFetch({});
+  try {
+    const r = await detectSignupDestination("example.com");
+    assert.equal(r.ok, false);
+    assert.match(r.error, /404/);
+  } finally { restore(); }
+});
+
+test("detect: SPA fallback shell on /signup is not a signup page", async () => {
+  const shell = '<html><head><title>xforge.git</title></head><body><div id="root"></div><script src="/assets/index.js"></script></body></html>';
+  const pages = { "https://example.com/": { html: shell } };
+  for (const path of ["/signup", "/sign-up", "/register", "/join", "/get-started", "/auth/signup"]) {
+    pages["https://example.com" + path] = { html: shell };
+  }
+  const restore = mockFetch(pages);
+  try {
+    const r = await detectSignupDestination("example.com");
+    assert.equal(r.ok, true);
+    assert.equal(r.destination, "https://example.com/");
+    assert.equal(r.detected, false);
+    assert.match(r.warning, /No signup page found/);
+  } finally { restore(); }
+});
+
+test("detect: real probed signup form counts, shell-only paths skipped", async () => {
+  const shell = '<html><head><title>App</title></head><body><div id="root"></div></body></html>';
+  const restore = mockFetch({
+    "https://example.com/": { html: shell },
+    "https://example.com/signup": { html: shell },
+    "https://example.com/register": { html: '<html><head><title>Create account</title></head><body><h1>Sign up</h1><form><input type="email"></form></body></html>' },
+  });
+  try {
+    const r = await detectSignupDestination("example.com");
+    assert.equal(r.ok, true);
+    assert.equal(r.destination, "https://example.com/register");
+    assert.equal(r.detected, true);
+  } finally { restore(); }
 });
