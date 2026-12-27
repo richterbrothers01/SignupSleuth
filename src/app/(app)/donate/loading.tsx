@@ -1,5 +1,5 @@
-import { GenericPageSkeleton } from "@/components/dashboard/Skeleton";
+import { DonateSkeleton } from "@/components/dashboard/Skeleton";
 
 export default function Loading() {
-  return <GenericPageSkeleton />;
+  return <DonateSkeleton />;
 }

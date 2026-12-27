@@ -9,7 +9,7 @@ import LinksTable from "@/components/dashboard/LinksTable";
 import ConnectSiteCard from "@/components/dashboard/ConnectSiteCard";
 import SignupsSection from "@/components/dashboard/SignupsSection";
 import DashboardUserChip from "@/components/dashboard/DashboardUserChip";
-import { SkeletonBar } from "@/components/dashboard/Skeleton";
+import { DashboardSkeleton, SkeletonBar } from "@/components/dashboard/Skeleton";
 import { isClerkConfigured } from "@/lib/clerk";
 import { FREE_LINK_LIMIT, type LinkRecord, type SignupRecord } from "@/lib/types";
 
@@ -95,6 +95,8 @@ export default function DashboardPage() {
       value: topPost ? `${topPost.name} (${topPost.count})` : "None yet",
     },
   ];
+
+  if (loading) return <DashboardSkeleton />;
 
   return (
     <>
