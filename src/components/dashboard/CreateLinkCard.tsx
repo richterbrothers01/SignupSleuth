@@ -9,8 +9,8 @@ import CopyButton from "./CopyButton";
 /**
  * Exact colored brand logos (Simple Icons paths with official brand
  * colours), same circle-expand treatment as COPY FOR AI.
- * Instagram: official gradient. X: white on dark, black on the green
- * selected pill. Reddit: #FF4500. YouTube: #FF0000, white play.
+ * Instagram: official gradient. X and Other: currentColor, so they
+ * stay visible in both themes (white on dark, near-black on light). Reddit: #FF4500. YouTube: #FF0000, white play.
  * Other: neutral dots.
  */
 const CHANNEL_PATHS: Partial<Record<Channel, string>> = {
@@ -29,7 +29,7 @@ function ChannelLogo({
 }) {
   if (channel === "Other") {
     return (
-      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill={selected ? "#101010" : "rgba(255,255,255,0.65)"}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="currentColor">
         <circle cx="5" cy="12" r="2.2" />
         <circle cx="12" cy="12" r="2.2" />
         <circle cx="19" cy="12" r="2.2" />
@@ -40,9 +40,7 @@ function ChannelLogo({
     channel === "Instagram"
       ? "url(#instagram-brand-gradient)"
       : channel === "X"
-        ? selected
-          ? "#000000"
-          : "#ffffff"
+        ? "currentColor"
         : channel === "Reddit"
           ? "#FF4500"
           : "#FF0000";

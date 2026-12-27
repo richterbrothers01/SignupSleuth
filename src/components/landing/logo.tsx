@@ -17,7 +17,7 @@ export default function LogoMark({ className }: { className?: string }) {
       <img
         src="/logo-s-trail.svg"
         alt="SignupSleuth logo"
-        className="h-full w-full object-contain"
+        className="logo-mark-img h-full w-full object-contain"
       />
     </span>
   );

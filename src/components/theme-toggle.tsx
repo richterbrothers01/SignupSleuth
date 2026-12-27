@@ -40,7 +40,33 @@ export function resolveTheme(theme: Theme): "dark" | "light" {
 }
 
 export function applyTheme(theme: Theme) {
-  document.documentElement.setAttribute("data-theme", resolveTheme(theme));
+  const next = resolveTheme(theme);
+  const root = document.documentElement;
+  const flip = () => root.setAttribute("data-theme", next);
+  // Animated fade black -> white / white -> black, never a generic swap:
+  // View Transition crossfades the whole screen where supported, otherwise
+  // a short-lived class transitions every surface colour (see globals.css).
+  // Same-theme applies and reduced-motion users flip instantly.
+  let reducedMotion = false;
+  try {
+    reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    reducedMotion = false;
+  }
+  if (root.getAttribute("data-theme") !== next && !reducedMotion) {
+    const doc = document as Document & {
+      startViewTransition?: (update: () => void) => unknown;
+    };
+    if (typeof doc.startViewTransition === "function") {
+      doc.startViewTransition(flip);
+    } else {
+      root.classList.add("theme-fading");
+      flip();
+      window.setTimeout(() => root.classList.remove("theme-fading"), 550);
+    }
+  } else {
+    flip();
+  }
   try {
     window.localStorage.setItem(STORAGE_KEY, theme);
   } catch {
