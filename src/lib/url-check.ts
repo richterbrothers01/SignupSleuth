@@ -9,7 +9,9 @@
  * rejected before any fetch, including non-standard IPv4 encodings
  * (hex 0x7f000001, decimal integer 2130706433, octal 0177.0.0.1, short
  * forms like 127.1) and IPv6 private ranges (fc00::/7, fe80::/10, ::1,
- * IPv4-mapped). Redirects are followed manually (max 3 hops) and every
+ * IPv4-mapped). Redirects are followed manually (max 10 hops, browser-like,
+ * with a host-scoped cookie jar so auth handshakes such as Clerk
+ * dev-browser redirects can complete instead of looping) and every
  * hop is re-validated, so a public URL cannot bounce the check onto an
  * internal address.
  *
@@ -35,7 +37,7 @@ export type UrlCheckResult =
 
 const FETCH_TIMEOUT_MS = 8000;
 const MAX_BODY_BYTES = 64 * 1024;
-const MAX_REDIRECTS = 3;
+const MAX_REDIRECTS = 10;
 
 function isPrivateIPv4(a: number, b: number, c: number): boolean {
   if (a === 10) return true; // 10/8 private
@@ -262,6 +264,41 @@ async function dnsResolvesPrivate(hostname: string): Promise<boolean> {
   }
 }
 
+
+/** Host-scoped cookie jar for one check, so auth handshake redirects
+ * (Clerk dev browser, some SSO flows) complete like in a browser
+ * instead of looping until the redirect limit. Cookies are only ever
+ * sent back to the exact host that set them. */
+type CookieJar = Map<string, Map<string, string>>;
+
+function storeCookies(jar: CookieJar, hostname: string, res: Response): void {
+  const headers = res.headers as Headers & { getSetCookie?: () => string[] };
+  const raw =
+    typeof headers.getSetCookie === "function"
+      ? headers.getSetCookie()
+      : res.headers.get("set-cookie")
+        ? [res.headers.get("set-cookie") as string]
+        : [];
+  for (const line of raw) {
+    const pair = line.split(";")[0];
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq).trim();
+    const value = pair.slice(eq + 1).trim();
+    if (!name) continue;
+    let hostJar = jar.get(hostname);
+    if (!hostJar) jar.set(hostname, (hostJar = new Map()));
+    if (value === "" || /max-age=0/i.test(line)) hostJar.delete(name);
+    else hostJar.set(name, value);
+  }
+}
+
+function cookieHeader(jar: CookieJar, hostname: string): string | null {
+  const hostJar = jar.get(hostname);
+  if (!hostJar || hostJar.size === 0) return null;
+  return [...hostJar].map(([k, v]) => `${k}=${v}`).join("; ");
+}
+
 export async function checkDestination(raw: string): Promise<UrlCheckResult> {
   let url: URL;
   try {
@@ -278,6 +315,7 @@ export async function checkDestination(raw: string): Promise<UrlCheckResult> {
   const deadline = Date.now() + FETCH_TIMEOUT_MS;
   let current = url;
   let res: Response;
+  const jar: CookieJar = new Map();
   for (let hop = 0; ; hop++) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
@@ -295,6 +333,9 @@ export async function checkDestination(raw: string): Promise<UrlCheckResult> {
           "User-Agent":
             "Mozilla/5.0 (compatible; SignupSleuth/1.0; +https://signupsleuth.vercel.app)",
           Accept: "text/html,application/xhtml+xml",
+          ...(cookieHeader(jar, current.hostname)
+            ? { Cookie: cookieHeader(jar, current.hostname) as string }
+            : {}),
         },
       });
     } catch (err) {
@@ -304,6 +345,7 @@ export async function checkDestination(raw: string): Promise<UrlCheckResult> {
       return { ok: false, error: "That page could not be reached." };
     }
 
+    storeCookies(jar, current.hostname, res);
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get("location");
       if (!location) {
