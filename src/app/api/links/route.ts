@@ -1,7 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { getStore, isDemoMode, LinkLimitError } from "@/lib/store";
-import { checkDestination } from "@/lib/url-check";
+import {
+  detectSignupDestination,
+  normalizeDestinationInput,
+} from "@/lib/url-check";
 import { SHORT_LINK_HOST } from "@/lib/short-link";
 import { apiError, logApiError } from "@/lib/api-log";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
@@ -167,14 +170,17 @@ export async function POST(request: NextRequest) {
   }
 
   // No destination given inside a group? Fall back to the group's site.
+  // Domain-only input is fine: https:// is added automatically.
   let destinationValue =
-    typeof destination === "string" ? destination.trim() : "";
+    typeof destination === "string"
+      ? normalizeDestinationInput(destination)
+      : "";
   if (!isValidDestination(destinationValue)) {
-    if (groupIdValue && isValidDestination(groupSite)) {
-      destinationValue = groupSite.trim();
+    if (groupIdValue && isValidDestination(normalizeDestinationInput(groupSite))) {
+      destinationValue = normalizeDestinationInput(groupSite);
     } else {
       return NextResponse.json(
-        { error: "destination must be a real http or https URL." },
+        { error: "Type your site domain, like yoursite.com." },
         { status: 400 }
       );
     }
@@ -232,10 +238,14 @@ export async function POST(request: NextRequest) {
     // Verify the destination is a real, reachable web page before the
     // link is created. A dead or non-page URL is refused with a plain
     // reason, and no link is stored.
-    const check = await checkDestination(destinationValue);
+    // Analyse the site and land the link on its signup page when one
+    // is found (signup button href, else common paths). Homepage +
+    // warning when none is found. Every fetch is SSRF-checked.
+    const check = await detectSignupDestination(destinationValue);
     if (!check.ok) {
       return NextResponse.json({ error: check.error }, { status: 400 });
     }
+    destinationValue = check.destination;
 
     const link = await store.createLink(
       {
@@ -250,7 +260,15 @@ export async function POST(request: NextRequest) {
 
     const url = `${SHORT_LINK_HOST}/r/${link.code}`;
     return NextResponse.json(
-      { code: link.code, url, link, pageTitle: check.title ?? null },
+      {
+        code: link.code,
+        url,
+        link,
+        pageTitle: check.title ?? null,
+        destination: check.destination,
+        detectedSignupPage: check.detected,
+        warning: check.warning ?? null,
+      },
       { status: 201 }
     );
   } catch (err) {

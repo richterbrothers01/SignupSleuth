@@ -32,8 +32,24 @@
  */
 
 export type UrlCheckResult =
-  | { ok: true; title?: string }
+  | { ok: true; title?: string; finalUrl?: string; html?: string }
   | { ok: false; error: string };
+
+/** User types a domain only ("yoursite.com"); https:// is automatic.
+ *  A pasted full URL keeps its scheme/path. */
+export function normalizeDestinationInput(raw: string): string {
+  const value = raw.trim().replace(/\s+/g, "");
+  if (!value) return value;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return value;
+  return `https://${value.replace(/^\/+/, "")}`;
+}
+
+const SIGNUP_PATH_RE =
+  /\/(sign[-_]?up|register|registration|join|get[-_]?started|create[-_]?account|auth\/sign[-_]?up)(\/|$)/i;
+
+export function isSignupPath(pathname: string): boolean {
+  return SIGNUP_PATH_RE.test(pathname);
+}
 
 const FETCH_TIMEOUT_MS = 8000;
 const MAX_BODY_BYTES = 64 * 1024;
@@ -203,7 +219,10 @@ function decodeTitle(raw: string): string {
     .slice(0, 120);
 }
 
-async function readHead(body: ReadableStream<Uint8Array> | null): Promise<string> {
+async function readHead(
+  body: ReadableStream<Uint8Array> | null,
+  maxBytes: number = MAX_BODY_BYTES
+): Promise<string> {
   if (!body) return "";
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -215,7 +234,7 @@ async function readHead(body: ReadableStream<Uint8Array> | null): Promise<string
       if (done) break;
       received += value.byteLength;
       text += decoder.decode(value, { stream: true });
-      if (received >= MAX_BODY_BYTES) break;
+      if (received >= maxBytes) break;
     }
     text += decoder.decode();
   } catch {
@@ -299,7 +318,10 @@ function cookieHeader(jar: CookieJar, hostname: string): string | null {
   return [...hostJar].map(([k, v]) => `${k}=${v}`).join("; ");
 }
 
-export async function checkDestination(raw: string): Promise<UrlCheckResult> {
+export async function checkDestination(
+  raw: string,
+  opts: { timeoutMs?: number; maxBodyBytes?: number } = {}
+): Promise<UrlCheckResult> {
   let url: URL;
   try {
     url = new URL(raw.trim());
@@ -312,7 +334,7 @@ export async function checkDestination(raw: string): Promise<UrlCheckResult> {
 
   // Follow redirects manually, re-validating every hop, under one
   // overall deadline so a slow chain cannot stretch the check.
-  const deadline = Date.now() + FETCH_TIMEOUT_MS;
+  const deadline = Date.now() + (opts.timeoutMs ?? FETCH_TIMEOUT_MS);
   let current = url;
   let res: Response;
   const jar: CookieJar = new Map();
@@ -385,8 +407,149 @@ export async function checkDestination(raw: string): Promise<UrlCheckResult> {
     return { ok: false, error: "That address is not a web page." };
   }
 
-  const head = await readHead(res.body);
+  const head = await readHead(res.body, opts.maxBodyBytes);
   const match = head.match(/<title[^>]*>([^<]*)<\/title>/i);
   const title = match ? decodeTitle(match[1]) : undefined;
-  return { ok: true, title: title || undefined };
+  return { ok: true, title: title || undefined, finalUrl: current.toString(), html: head };
+}
+
+export type SignupDetectResult =
+  | {
+      ok: true;
+      destination: string;
+      detected: boolean;
+      title?: string;
+      warning?: string;
+    }
+  | { ok: false; error: string };
+
+const SIGNUP_PROBE_PATHS = [
+  "/signup",
+  "/sign-up",
+  "/register",
+  "/join",
+  "/get-started",
+  "/auth/signup",
+];
+
+function rootDomain(hostname: string): string {
+  const parts = hostname.toLowerCase().split(".").filter(Boolean);
+  return parts.length <= 2 ? parts.join(".") : parts.slice(-2).join(".");
+}
+
+/** Signup-looking anchor hrefs from homepage HTML, best first.
+ *  Same root domain only, so a random external link never wins. */
+export function findSignupAnchors(html: string, base: URL): string[] {
+  const scored: Array<{ url: string; score: number }> = [];
+  const anchorRe = /<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = anchorRe.exec(html)) !== null) {
+    const href = m[1].replace(/&amp;/g, "&").trim();
+    if (!href || href.startsWith("#") || /^(mailto|tel|javascript):/i.test(href))
+      continue;
+    let url: URL;
+    try {
+      url = new URL(href, base);
+    } catch {
+      continue;
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") continue;
+    if (rootDomain(url.hostname) !== rootDomain(base.hostname)) continue;
+    const text = m[2].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+    let score = 0;
+    if (isSignupPath(url.pathname)) score += 50;
+    if (/\b(sign up|signup|register|create (an )?account|get started|join (now|free)?|start free|try free)\b/.test(text))
+      score += 40;
+    if (score === 0) continue;
+    if (/login|sign[- ]?in/.test(url.pathname) && !isSignupPath(url.pathname))
+      continue;
+    scored.push({ url: url.toString(), score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return [...new Set(scored.map((s) => s.url))].slice(0, 5);
+}
+
+/**
+ * Resolve what the user typed to the page people actually sign up on.
+ * Domain/root input: fetch the homepage (SSRF-safe checkDestination),
+ * follow its signup button if present, else probe common signup
+ * paths. Explicit non-root paths are respected as typed. If no
+ * signup page is found, the homepage is kept with a warning — the
+ * snippet capture is site-wide on our own site, but on customer
+ * sites the snippet lives on the signup page, so landing there
+ * matters and the user should know.
+ */
+export async function detectSignupDestination(
+  raw: string
+): Promise<SignupDetectResult> {
+  const normalized = normalizeDestinationInput(raw);
+  let url: URL;
+  try {
+    url = new URL(normalized);
+  } catch {
+    return { ok: false, error: "That is not a valid web address." };
+  }
+
+  // Explicit path (signup page or anything else): respect it.
+  if (url.pathname !== "/" && url.pathname !== "") {
+    const check = await checkDestination(normalized);
+    if (!check.ok) return check;
+    return {
+      ok: true,
+      destination: normalized,
+      detected: isSignupPath(url.pathname),
+      title: check.title,
+    };
+  }
+
+  const home = await checkDestination(normalized, {
+    maxBodyBytes: 256 * 1024,
+  });
+  if (!home.ok) return home;
+  const homeUrl = new URL(home.finalUrl ?? normalized);
+  // Homepage redirected straight to a signup page: done.
+  if (isSignupPath(homeUrl.pathname)) {
+    return {
+      ok: true,
+      destination: homeUrl.toString(),
+      detected: true,
+      title: home.title,
+    };
+  }
+
+  const candidates = findSignupAnchors(home.html ?? "", homeUrl);
+  for (const candidate of candidates) {
+    const check = await checkDestination(candidate, { timeoutMs: 5000 });
+    if (check.ok) {
+      return {
+        ok: true,
+        destination: candidate,
+        detected: true,
+        title: check.title ?? home.title,
+      };
+    }
+  }
+
+  for (const path of SIGNUP_PROBE_PATHS) {
+    const candidate = new URL(path, homeUrl.origin).toString();
+    if (candidates.includes(candidate)) continue;
+    const check = await checkDestination(candidate, { timeoutMs: 4000 });
+    if (check.ok && check.finalUrl && isSignupPath(new URL(check.finalUrl).pathname)) {
+      return {
+        ok: true,
+        destination: candidate,
+        detected: true,
+        title: check.title ?? home.title,
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    destination: homeUrl.toString(),
+    detected: false,
+    title: home.title,
+    warning:
+      "No signup page found on that site, so this link lands on the homepage. Signups may not be traced unless your snippet is installed site-wide. Edit the destination to your signup page if you have one.",
+  };
 }
