@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 import CopyButton from "./CopyButton";
 
@@ -52,8 +52,14 @@ async function copyText(text: string) {
   }
 }
 
+const EXPANDED_WIDTH: Record<string, number> = {
+  "claude-code": 124, cursor: 86, v0: 60, windsurf: 100,
+  copilot: 92, bolt: 70, lovable: 96,
+};
+
 function AgentButtons() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null);
 
   const copyFor = async (id: string, label: string) => {
     await copyText(agentPrompt(label));
@@ -66,27 +72,49 @@ function AgentButtons() {
       <p className="font-mono text-[10px] font-bold tracking-widest text-white/40 uppercase">
         Copy for AI — let your coding agent install it
       </p>
-
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         {AGENTS.map((agent) => {
           const copied = copiedId === agent.id;
+          const expanded = hoverId === agent.id || copied;
           return (
+            <span key={agent.id} className="relative inline-flex">
+              <AnimatePresence>
+                {copied && (
+                  <motion.span
+                    role="status"
+                    initial={{ opacity: 0, y: 6, scale: 0.85 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.9 }}
+                    transition={{ type: "spring", stiffness: 500, damping: 22, mass: 0.7 }}
+                    className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-bold whitespace-nowrap text-[#101010] shadow-lg"
+                  >
+                    Copied for {agent.label}
+                    <span aria-hidden="true" className="absolute top-full left-1/2 -translate-x-1/2 border-[5px] border-transparent border-t-primary" />
+                  </motion.span>
+                )}
+              </AnimatePresence>
             <motion.button
-              key={agent.id}
               type="button"
               onClick={() => copyFor(agent.id, agent.label)}
-              whileTap={{ scale: 0.97 }}
-              transition={{ duration: 0.12, ease: "easeOut" }}
+              onHoverStart={() => setHoverId(agent.id)}
+              onHoverEnd={() => setHoverId(null)}
+              onFocus={() => setHoverId(agent.id)}
+              onBlur={() => setHoverId(null)}
+              whileTap={{ scale: 0.94 }}
+              initial={false}
+              animate={{ width: expanded ? (copied ? 96 : EXPANDED_WIDTH[agent.id]) : 36 }}
+              transition={{ type: "spring", stiffness: 420, damping: 20, mass: 0.75 }}
               className={cn(
-                "inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-bold transition-colors duration-150",
+                "inline-flex h-9 shrink-0 items-center gap-2 overflow-hidden rounded-full border pr-0 pl-[9px] text-xs font-bold whitespace-nowrap transition-colors duration-150",
                 copied
                   ? "border-primary bg-primary text-[#101010]"
                   : "border-white/12 bg-white/[0.04] text-white/75 hover:border-white/25 hover:text-white"
               )}
               aria-label={`Copy install prompt for ${agent.label}`}
+              title={agent.label}
             >
               {copied ? (
-                <span aria-hidden="true" className="grid h-4 w-4 place-items-center text-[11px] font-black">✓</span>
+                <span aria-hidden="true" className="grid h-4 w-4 shrink-0 place-items-center text-[11px] font-black">✓</span>
               ) : (
                 <svg aria-hidden="true" viewBox={agent.viewBox} className="h-4 w-4 shrink-0" fill={agent.fill}>
                   {agent.id === "lovable" && (
@@ -101,8 +129,16 @@ function AgentButtons() {
                   <path d={agent.path} />
                 </svg>
               )}
-              {copied ? "Copied" : agent.label}
+              <motion.span
+                aria-hidden="true"
+                initial={false}
+                animate={{ opacity: expanded ? 1 : 0, x: expanded ? 0 : -4 }}
+                transition={{ duration: 0.16, ease: "easeOut" }}
+              >
+                {copied ? "Copied" : agent.label}
+              </motion.span>
             </motion.button>
+            </span>
           );
         })}
       </div>

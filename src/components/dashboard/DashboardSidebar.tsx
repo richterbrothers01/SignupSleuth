@@ -68,12 +68,14 @@ export default function DashboardSidebar({
   mobileOpen,
   onHoverChange,
   onCloseMobile,
+  onNavigate,
 }: {
   active: ShellPage | null;
   expanded: boolean;
   mobileOpen: boolean;
   onHoverChange: (hovered: boolean) => void;
   onCloseMobile: () => void;
+  onNavigate?: (key: ShellPage) => void;
 }) {
   // --- Glide pill: one pill behind the active item, measured, never shared-layout ---
   const navRef = useRef<HTMLElement | null>(null);
@@ -199,7 +201,14 @@ export default function DashboardSidebar({
             else itemRefs.current.delete(item.key);
           }}
           href={item.href}
-          onClick={onCloseMobile}
+          onClick={(e) => {
+            onCloseMobile();
+            // Optimistic: move pill + show skeleton THIS click, no wait
+            // for route/data. Modified clicks (new tab) skip it.
+            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && item.key !== active) {
+              onNavigate?.(item.key as ShellPage);
+            }
+          }}
           title={item.label}
           aria-current={isActive ? "page" : undefined}
           className={rowClass(isActive)}

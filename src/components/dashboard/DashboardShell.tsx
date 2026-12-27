@@ -11,6 +11,24 @@ import GitHubStarsButton from "@/components/GitHubStarsButton";
 import ProfileDropdown from "@/components/ProfileDropdown";
 import CommandPalette from "@/components/command/CommandPalette";
 import DashboardSidebar from "./DashboardSidebar";
+import {
+  AnalyticsSkeleton,
+  DashboardSkeleton,
+  DonateSkeleton,
+  GroupsSkeleton,
+  LegalSkeleton,
+  SettingsSkeleton,
+  SubscribeSkeleton,
+} from "./Skeleton";
+
+const PAGE_SKELETON: Partial<Record<ShellPage, () => ReactNode>> = {
+  home: () => <DashboardSkeleton />,
+  analytics: () => <AnalyticsSkeleton />,
+  groups: () => <GroupsSkeleton />,
+  settings: () => <SettingsSkeleton />,
+  subscribe: () => <SubscribeSkeleton />,
+  donate: () => <DonateSkeleton />,
+};
 
 export type ShellPage =
   | "home"
@@ -77,7 +95,12 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
   const [hovered, setHovered] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname() ?? "";
-  const active: ShellPage | null = PATH_TO_PAGE[pathname] ?? null;
+  const routeActive: ShellPage | null = PATH_TO_PAGE[pathname] ?? null;
+  // Optimistic nav: set on click, cleared when route lands. Pill and
+  // skeleton react instantly; actual page arrival depends on network/db.
+  const [pending, setPending] = useState<ShellPage | null>(null);
+  useEffect(() => { setPending(null); }, [pathname]);
+  const active: ShellPage | null = pending ?? routeActive;
 
   // Lock body scroll while the mobile drawer is open.
   useEffect(() => {
@@ -109,6 +132,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
         mobileOpen={mobileOpen}
         onHoverChange={setHovered}
         onCloseMobile={() => setMobileOpen(false)}
+        onNavigate={setPending}
       />
 
       <div
@@ -146,14 +170,20 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
           {/* Content-only transition: keyed by pathname, so navigating
               fades + rises the new content in (~220ms) while the sidebar
               and topbar stay exactly where they are. */}
-          <motion.div
-            key={pathname}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22, ease: "easeOut" }}
-          >
-            {children}
-          </motion.div>
+          {pending && pending !== routeActive ? (
+            <div key={`pending-${pending}`}>
+              {(PAGE_SKELETON[pending] ?? (() => <LegalSkeleton />))()}
+            </div>
+          ) : (
+            <motion.div
+              key={pathname}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, ease: "easeOut" }}
+            >
+              {children}
+            </motion.div>
+          )}
         </main>
       </div>
     </div>

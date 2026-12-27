@@ -119,3 +119,32 @@ export function DonateSkeleton() {
     </Shell>
   );
 }
+
+export function AnalyticsSkeleton() {
+  return (
+    <Shell label="Loading analytics">
+      <Title w="w-48" />
+      <div className="mt-6 flex flex-wrap gap-2"><SkeletonBar className="h-[38px] w-44 rounded-full" /><SkeletonBar className="h-[38px] w-56 rounded-full" /></div>
+      <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[0,1,2,3].map(i=>(<div key={i} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4"><SkeletonBar className="h-4 w-16" /><SkeletonBar className="mt-2 h-7 w-14" /></div>))}
+      </div>
+      <Card className="mt-4"><SkeletonBar className="h-4 w-40" /><SkeletonBar className="mt-3 h-5 w-64 max-w-full" /></Card>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        {[0,1].map(i=>(<Card key={i}><SkeletonBar className="h-7 w-48 max-w-full" /><SkeletonBar className="mt-1 h-4 w-32" /><SkeletonBar className="mt-4 h-[260px] w-full" /></Card>))}
+      </div>
+    </Shell>
+  );
+}
+
+export function LegalSkeleton() {
+  return (
+    <Shell label="Loading page">
+      <Title w="w-72" />
+      <Card className="mt-6">
+        {[0,1,2,3,4,5].map(i=>(<SkeletonBar key={i} className="mt-3 h-4 w-full first:mt-0" />))}
+        <SkeletonBar className="mt-6 h-5 w-48" />
+        {[0,1,2].map(i=>(<SkeletonBar key={i} className="mt-3 h-4 w-full" />))}
+      </Card>
+    </Shell>
+  );
+}
