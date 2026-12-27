@@ -9,7 +9,7 @@ import LinksTable from "@/components/dashboard/LinksTable";
 import ConnectSiteCard from "@/components/dashboard/ConnectSiteCard";
 import SignupsSection from "@/components/dashboard/SignupsSection";
 import DashboardUserChip from "@/components/dashboard/DashboardUserChip";
-import { DashboardSkeleton, SkeletonBar } from "@/components/dashboard/Skeleton";
+import { usePageReady } from "@/components/dashboard/page-ready";
 import { isClerkConfigured } from "@/lib/clerk";
 import { FREE_LINK_LIMIT, type LinkRecord, type SignupRecord } from "@/lib/types";
 
@@ -46,6 +46,9 @@ export default function DashboardPage() {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // Shell owns the only skeleton; reveal this page when data lands.
+  usePageReady(!loading);
 
   const handleCreated = useCallback((link: LinkRecord) => {
     setLinks((prev) => [link, ...prev]);
@@ -96,7 +99,6 @@ export default function DashboardPage() {
     },
   ];
 
-  if (loading) return <DashboardSkeleton />;
 
   return (
     <>
@@ -152,13 +154,7 @@ export default function DashboardPage() {
               {stat.label}
             </p>
             <p className="mt-2 truncate font-mono text-xl font-bold tracking-tight">
-              {loading ? (
-                /* h-7 matches the text-xl line height, so the card does
-                   not change height when the real value arrives. */
-<SkeletonBar className="h-7 w-20 max-w-full" />
-              ) : (
-                stat.value
-              )}
+              {stat.value}
             </p>
           </motion.div>
         ))}

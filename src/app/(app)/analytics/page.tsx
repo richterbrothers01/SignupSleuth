@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { SkeletonBar } from "@/components/dashboard/Skeleton";
+import { usePageReady } from "@/components/dashboard/page-ready";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -76,55 +76,6 @@ function dailyBuckets(from: Date, to: Date) {
   return buckets;
 }
 
-/**
- * Loading placeholder mirroring the loaded layout (filters, totals,
- * via-link card, both 260px chart cards) so nothing shifts when data
- * arrives. Bar heights match the text line heights they stand in for.
- */
-function AnalyticsSkeleton() {
-  const card =
-    "rounded-2xl border border-white/10 bg-white/[0.03] p-5 sm:p-6";
-  return (
-    <div aria-busy="true">
-      <span className="sr-only" role="status">
-        Loading analytics…
-      </span>
-      {/* Filters */}
-      <div aria-hidden="true" className="mb-4 flex flex-wrap items-center gap-3">
-        <SkeletonBar className="h-[38px] w-44" />
-        <SkeletonBar className="h-[38px] w-56" />
-      </div>
-      {/* Totals row */}
-      <div aria-hidden="true" className="mb-4 grid grid-cols-3 gap-3">
-        {["Signups", "Clicks", "Conversion"].map((label) => (
-          <div key={label} className={card}>
-            <SkeletonBar className="h-4 w-16 max-w-full" />
-            <SkeletonBar className="mt-2 h-7 w-14 max-w-full sm:h-8" />
-          </div>
-        ))}
-      </div>
-      {/* Via link vs via field */}
-      <div aria-hidden="true" className={`mb-4 ${card}`}>
-        <SkeletonBar className="h-4 w-40 max-w-full" />
-        <SkeletonBar className="mt-3 h-5 w-64 max-w-full" />
-      </div>
-      {/* Chart cards */}
-      {[0, 1].map((i) => (
-        <div
-          key={i}
-          aria-hidden="true"
-          className={i === 0 ? `mb-4 ${card}` : card}
-        >
-          <SkeletonBar className="h-7 w-48 max-w-full" />
-          <SkeletonBar className="mt-0.5 h-4 w-32 max-w-full" />
-          {i === 1 && <SkeletonBar className="mt-4 h-4 w-40 max-w-full" />}
-          <SkeletonBar className="mt-4 h-[260px] w-full" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export default function AnalyticsPage() {
   const [links, setLinks] = useState<LinkRecord[]>([]);
   const [signups, setSignups] = useState<SignupRecord[]>([]);
@@ -168,6 +119,9 @@ export default function AnalyticsPage() {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // Shell owns the only skeleton; reveal this page when data lands.
+  usePageReady(!loading);
 
   const selectedLink = useMemo(
     () => links.find((l) => l.code === selectedCode) ?? null,
@@ -329,9 +283,7 @@ export default function AnalyticsPage() {
         </motion.div>
       )}
 
-      {loading ? (
-        <AnalyticsSkeleton />
-      ) : loadError ? (
+      {loadError ? (
         <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-5 sm:p-6">
           <p className="text-sm text-red-300">{loadError}</p>
           <button
@@ -342,7 +294,7 @@ export default function AnalyticsPage() {
             Try again
           </button>
         </div>
-      ) : links.length === 0 ? (
+      ) : loading ? null : links.length === 0 ? (
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}

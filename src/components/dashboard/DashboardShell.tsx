@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { usePathname } from "next/navigation";
 import { Menu01Icon } from "hugeicons-react";
@@ -11,6 +11,7 @@ import GitHubStarsButton from "@/components/GitHubStarsButton";
 import ProfileDropdown from "@/components/ProfileDropdown";
 import CommandPalette from "@/components/command/CommandPalette";
 import DashboardSidebar from "./DashboardSidebar";
+import { PageReadyContext } from "./page-ready";
 import {
   AnalyticsSkeleton,
   DashboardSkeleton,
@@ -62,6 +63,22 @@ const PATH_TO_PAGE: Record<string, ShellPage> = {
   "/chargebacks": "chargebacks",
 };
 
+const PAGE_TO_PATH: Record<ShellPage, string> = Object.fromEntries(
+  Object.entries(PATH_TO_PAGE).map(([path, page]) => [page, path])
+) as Record<ShellPage, string>;
+
+/** Pages whose content is ready the moment the route lands (server
+ *  rendered, no client fetch to wait for). */
+const AUTO_READY: ReadonlySet<ShellPage> = new Set([
+  "privacy",
+  "terms",
+  "refund",
+  "payment-terms",
+  "subscription-policy",
+  "taxes",
+  "chargebacks",
+]);
+
 const EXPAND_TIMING = {
   transitionDuration: "300ms",
   transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
@@ -96,11 +113,67 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname() ?? "";
   const routeActive: ShellPage | null = PATH_TO_PAGE[pathname] ?? null;
-  // Optimistic nav: set on click, cleared when route lands. Pill and
-  // skeleton react instantly; actual page arrival depends on network/db.
-  const [pending, setPending] = useState<ShellPage | null>(null);
-  useEffect(() => { setPending(null); }, [pathname]);
-  const active: ShellPage | null = pending ?? routeActive;
+  // ONE skeleton, owned here. `gate` is raised the instant a nav item
+  // is clicked (pill + skeleton react with no delay) and stays up as
+  // ONE continuous skeleton until the destination page reports its
+  // data ready via PageReadyContext — it does NOT clear when the
+  // route lands, because that hand-off to a second, page-internal
+  // skeleton is exactly the double-loader the user kept seeing.
+  // Pages render no skeleton of their own; while gated they mount
+  // hidden underneath so their fetch runs, then get revealed.
+  const [gate, setGate] = useState<{ page: ShellPage; path: string } | null>(
+    () =>
+      routeActive && !AUTO_READY.has(routeActive)
+        ? { page: routeActive, path: pathname }
+        : null
+  );
+  const active: ShellPage | null = gate?.page ?? routeActive;
+
+  const onNavigate = useCallback(
+    (page: ShellPage) => {
+      if (page === routeActive) return;
+      setGate({ page, path: PAGE_TO_PATH[page] });
+    },
+    [routeActive]
+  );
+
+  const reportReady = useCallback((path: string) => {
+    setGate((prev) => (prev && prev.path === path ? null : prev));
+  }, []);
+
+  // Navigation that did not come through the sidebar (command
+  // palette, in-page links, back/forward): gate the landed page the
+  // same way, unless a click already gated exactly this path.
+  useEffect(() => {
+    setGate((prev) => {
+      if (prev && prev.path === pathname) return prev;
+      return routeActive && !AUTO_READY.has(routeActive)
+        ? { page: routeActive, path: pathname }
+        : null;
+    });
+    // routeActive is derived from pathname.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+
+  // Server-rendered pages are ready when the route lands.
+  useEffect(() => {
+    if (gate && gate.path === pathname && AUTO_READY.has(gate.page)) {
+      setGate(null);
+    }
+  }, [gate, pathname]);
+
+  // Failsafe: never trap the user behind a skeleton. Page fetches
+  // time out at 10s, so 15s means something else went wrong.
+  useEffect(() => {
+    if (!gate) return;
+    const t = setTimeout(() => setGate(null), 15_000);
+    return () => clearTimeout(t);
+  }, [gate]);
+
+  const pageReady = useMemo(
+    () => ({ gatePath: gate?.path ?? null, reportReady }),
+    [gate, reportReady]
+  );
 
   // Lock body scroll while the mobile drawer is open.
   useEffect(() => {
@@ -132,7 +205,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
         mobileOpen={mobileOpen}
         onHoverChange={setHovered}
         onCloseMobile={() => setMobileOpen(false)}
-        onNavigate={setPending}
+        onNavigate={onNavigate}
       />
 
       <div
@@ -167,23 +240,31 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
-          {/* Content-only transition: keyed by pathname, so navigating
-              fades + rises the new content in (~220ms) while the sidebar
-              and topbar stay exactly where they are. */}
-          {pending && pending !== routeActive ? (
-            <div key={`pending-${pending}`}>
-              {(PAGE_SKELETON[pending] ?? (() => <LegalSkeleton />))()}
+          {/* The one and only skeleton. Keyed by target page so the
+              same skeleton element (and its shimmer) continues across
+              the route landing instead of restarting as a second
+              loader. Children stay mounted underneath, hidden, so
+              the destination page fetches while this is up; the page
+              reports ready and only then is it revealed. */}
+          {gate && (
+            <div key={`gate-${gate.page}`} aria-busy="true">
+              {(PAGE_SKELETON[gate.page] ?? (() => <LegalSkeleton />))()}
             </div>
-          ) : (
+          )}
+          <PageReadyContext.Provider value={pageReady}>
             <motion.div
               key={pathname}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.22, ease: "easeOut" }}
+              aria-hidden={gate ? true : undefined}
+              className={
+                gate ? "invisible h-0 overflow-hidden" : undefined
+              }
             >
               {children}
             </motion.div>
-          )}
+          </PageReadyContext.Provider>
         </main>
       </div>
     </div>

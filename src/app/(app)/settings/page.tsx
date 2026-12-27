@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { SignOutButton, useUser } from "@clerk/nextjs";
 import SettingsCard from "@/components/dashboard/SettingsCard";
-import { SettingsSkeleton } from "@/components/dashboard/Skeleton";
+import { usePageReady } from "@/components/dashboard/page-ready";
 import { isClerkConfigured, clerkErrorMessage } from "@/lib/clerk";
 
 function SettingsContent() {
@@ -24,8 +24,11 @@ function SettingsContent() {
     }
   }, [isLoaded, user]);
 
+  // Shell owns the only skeleton; reveal when Clerk has loaded.
+  usePageReady(isLoaded);
+
   if (!isLoaded) {
-    return <SettingsSkeleton />;
+    return null;
   }
 
   if (!user) {
@@ -230,6 +233,8 @@ function SettingsContent() {
 }
 
 export default function SettingsPage() {
+  // Without Clerk there is nothing to wait for.
+  usePageReady(!isClerkConfigured);
   return (
     <>
       <div className="mb-6">

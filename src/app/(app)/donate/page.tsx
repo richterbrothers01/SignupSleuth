@@ -2,8 +2,11 @@
 
 import Link from "next/link";
 import { motion } from "framer-motion";
+import { usePageReady } from "@/components/dashboard/page-ready";
 
 export default function DonatePage() {
+  // No fetch to wait for; release the shell skeleton on mount.
+  usePageReady(true);
   return (
     <>
       <div className="mb-6">

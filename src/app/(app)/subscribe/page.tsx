@@ -12,6 +12,7 @@ import {
   type RegionId,
 } from "@/lib/regions";
 import { FREE_LINK_LIMIT } from "@/lib/types";
+import { usePageReady } from "@/components/dashboard/page-ready";
 
 const FREE_FEATURES = [
   `${FREE_LINK_LIMIT} short links, free forever`,
@@ -82,6 +83,9 @@ function PlanCard({
 
 export default function SubscribePage() {
   const [regionId, setRegionId] = useState<RegionId>("us");
+
+  // No fetch to wait for; release the shell skeleton on mount.
+  usePageReady(true);
 
   // Load the saved region on mount (client-only, so the first render
   // matches the server and there is no hydration mismatch).

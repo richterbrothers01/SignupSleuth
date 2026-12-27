@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import { Folder01Icon } from "hugeicons-react";
 import CreateLinkCard from "@/components/dashboard/CreateLinkCard";
 import CopyButton from "@/components/dashboard/CopyButton";
-import { GroupsSkeleton } from "@/components/dashboard/Skeleton";
+import { usePageReady } from "@/components/dashboard/page-ready";
 import { channelBadgeClass } from "@/components/dashboard/LinksTable";
 import { shortUrlFor } from "@/lib/short-link";
 import {
@@ -225,6 +225,9 @@ export default function GroupsPage() {
     refresh();
   }, [refresh]);
 
+  // Shell owns the only skeleton; reveal this page when data lands.
+  usePageReady(!loading);
+
   // Keep a group selected: first group by default, and never point at a
   // group that was just deleted.
   useEffect(() => {
@@ -402,9 +405,7 @@ export default function GroupsPage() {
         )}
       </motion.section>
 
-      {loading ? (
-        <GroupsSkeleton />
-      ) : groups.length === 0 ? (
+      {loading ? null : groups.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-white/50">
           No groups yet. Create your first group above, then make links
           inside it.
