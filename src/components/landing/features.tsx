@@ -170,13 +170,13 @@ export default function Features() {
             <ThemingComponent />
           </FeatureCard>
 
-          {/* Bottom Right: Your own subdomain */}
+          {/* Bottom Right: Unlimited on Pro */}
           <FeatureCard
             variants={itemVariants}
             className="lg:col-span-2"
             icon={Layout01Icon}
-            title="Your own subdomain"
-            description="Links live on your domain, not a shared one. One bad user can never get your links flagged."
+            title="Unlimited on Pro"
+            description="Post every day without counting links. Unlimited tracked links and unlimited signups on Pro."
             descriptionClassName="max-w-xs text-pretty"
           >
             <ProductionReadyComponent />

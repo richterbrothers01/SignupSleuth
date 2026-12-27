@@ -43,8 +43,7 @@ const PLANS: Plan[] = [
     cta: "Go Pro",
     features: [
       "Unlimited tracked links",
-      "Your own subdomain",
-      "Signup ping per signup, email or Slack",
+      "Unlimited signups",
       "Everything in Free, unlimited",
     ],
     accent: true,
@@ -131,8 +130,8 @@ export default function Pricing() {
             variants={itemVariants}
             className="mt-6 max-w-2xl text-sm tracking-widest text-white/50 uppercase"
           >
-            Fifteen links free. Unlimited links, your own subdomain and a ping per
-            signup for $9 a month flat.
+            Fifteen links free. Unlimited links and unlimited signups for $9 a
+            month flat.
           </motion.p>
         </motion.div>
 

@@ -9,6 +9,7 @@ import LinksTable from "@/components/dashboard/LinksTable";
 import ConnectSiteCard from "@/components/dashboard/ConnectSiteCard";
 import SignupsSection from "@/components/dashboard/SignupsSection";
 import DashboardUserChip from "@/components/dashboard/DashboardUserChip";
+import { SkeletonBar } from "@/components/dashboard/Skeleton";
 import { isClerkConfigured } from "@/lib/clerk";
 import { FREE_LINK_LIMIT, type LinkRecord, type SignupRecord } from "@/lib/types";
 
@@ -152,10 +153,7 @@ export default function DashboardPage() {
               {loading ? (
                 /* h-7 matches the text-xl line height, so the card does
                    not change height when the real value arrives. */
-                <span
-                  aria-hidden="true"
-                  className="block h-7 w-20 max-w-full animate-pulse rounded-md bg-white/10"
-                />
+<SkeletonBar className="h-7 w-20 max-w-full" />
               ) : (
                 stat.value
               )}

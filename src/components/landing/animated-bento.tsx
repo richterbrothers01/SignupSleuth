@@ -58,8 +58,15 @@ const CHANNELS = [
   { id: "youtube", label: "YouTube short", color: "#FF0000", slug: "short-7" },
 ] as const;
 
-function SelectPostSource() {
-  const [selected, setSelected] = useState<(typeof CHANNELS)[number]>(CHANNELS[0]);
+type Channel = (typeof CHANNELS)[number];
+
+function SelectPostSource({
+  selected,
+  onSelect,
+}: {
+  selected: Channel;
+  onSelect: (channel: Channel) => void;
+}) {
   const [copied, setCopied] = useState(false);
   const link = `signupsleuth.com/r/${selected.slug}`;
 
@@ -79,7 +86,10 @@ function SelectPostSource() {
         {CHANNELS.map((ch) => (
           <button
             key={ch.id}
-            onClick={() => setSelected(ch)}
+            onClick={() => {
+              onSelect(ch);
+              setCopied(false);
+            }}
             className={cn(
               "flex items-center gap-2 border px-3 py-2 font-mono text-xs font-bold tracking-wider uppercase transition-all active:scale-[0.97]",
               selected.id === ch.id
@@ -113,9 +123,11 @@ function SelectPostSource() {
 
 /* ---------- Widget 2: create link button that morphs ---------- */
 
-function CreateLinkButton() {
+function CreateLinkButton({ slug }: { slug: string }) {
   const [phase, setPhase] = useState<"idle" | "creating" | "done">("idle");
-  const [copied, setCopied] = useState(false);
+  const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+  const copied = copiedSlug === slug;
+  const link = `signupsleuth.com/r/${slug}`;
 
   const create = () => {
     if (phase !== "idle") return;
@@ -125,12 +137,12 @@ function CreateLinkButton() {
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText("https://signupsleuth.com/r/reel-14");
+      await navigator.clipboard.writeText(`https://${link}`);
     } catch {
       // clipboard unavailable
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setCopiedSlug(slug);
+    setTimeout(() => setCopiedSlug(null), 2000);
   };
 
   return (
@@ -164,7 +176,16 @@ function CreateLinkButton() {
               exit={{ opacity: 0 }}
               className="flex items-center gap-2"
             >
-              <span className="h-3 w-3 animate-spin rounded-full border-2 border-[#101010]/30 border-t-[#101010]" />
+              <span aria-hidden="true" className="flex gap-1">
+                {[0, 1, 2].map((i) => (
+                  <motion.span
+                    key={i}
+                    className="h-1.5 w-1.5 rounded-full bg-[#101010]"
+                    animate={{ opacity: [0.25, 1, 0.25], y: [0, -2, 0] }}
+                    transition={{ duration: 0.7, repeat: Infinity, delay: i * 0.15 }}
+                  />
+                ))}
+              </span>
               Creating
             </motion.span>
           )}
@@ -191,7 +212,7 @@ function CreateLinkButton() {
             onClick={copy}
             className="border border-white/10 bg-black/60 px-4 py-2 font-mono text-xs text-white/80 hover:text-white"
           >
-            {copied ? "Copied to clipboard" : "signupsleuth.com/r/reel-14"}
+            {copied ? "Copied to clipboard" : link}
           </motion.button>
         )}
       </AnimatePresence>
@@ -343,6 +364,7 @@ function PostCarousel() {
 /* ---------- Section ---------- */
 
 export default function AnimatedBento() {
+  const [selectedChannel, setSelectedChannel] = useState<Channel>(CHANNELS[0]);
   const containerVariants: Variants = {
     hidden: { opacity: 0 },
     visible: {
@@ -410,7 +432,10 @@ export default function AnimatedBento() {
             className="md:col-span-1 lg:col-span-2"
             innerClassName="scale-[0.8] md:scale-[0.9] mt-6"
           >
-            <SelectPostSource />
+            <SelectPostSource
+              selected={selectedChannel}
+              onSelect={setSelectedChannel}
+            />
           </FeatureCard>
 
           {/* Top Right */}
@@ -420,7 +445,7 @@ export default function AnimatedBento() {
             className="md:col-span-1"
             innerClassName="scale-[0.8] mt-6"
           >
-            <CreateLinkButton />
+            <CreateLinkButton slug={selectedChannel.slug} />
           </FeatureCard>
 
           {/* Bottom Left - Dial */}

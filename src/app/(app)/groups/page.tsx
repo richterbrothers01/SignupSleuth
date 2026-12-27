@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { Folder01Icon } from "hugeicons-react";
 import CreateLinkCard from "@/components/dashboard/CreateLinkCard";
 import CopyButton from "@/components/dashboard/CopyButton";
+import { GroupsSkeleton } from "@/components/dashboard/Skeleton";
 import { channelBadgeClass } from "@/components/dashboard/LinksTable";
 import { shortUrlFor } from "@/lib/short-link";
 import {
@@ -402,7 +403,7 @@ export default function GroupsPage() {
       </motion.section>
 
       {loading ? (
-        <p className="text-sm text-white/50">Loading your groups...</p>
+        <GroupsSkeleton />
       ) : groups.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-white/50">
           No groups yet. Create your first group above, then make links

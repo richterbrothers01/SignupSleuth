@@ -24,8 +24,7 @@ const FREE_FEATURES = [
 const PRO_FEATURES = [
   "Unlimited short links",
   "Everything in Free",
-  "Your own subdomain for links",
-  "Ping per signup, by email or Slack",
+  "Unlimited signups",
   "Per-link analytics",
 ];
 

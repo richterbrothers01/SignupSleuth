@@ -5,10 +5,10 @@ import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
 /**
- * Per-account settings (custom subdomain, signup pings), stored
+ * Per-account settings (signup pings), stored
  * server-side in the `settings` table keyed by Clerk user id and read
  * through /api/settings. A new account sees the defaults — empty
- * subdomain, both pings off — never another account's values.
+ * both pings off — never another account's values.
  *
  * (28 Nov 2026: these values used to live in the browser's
  * localStorage, which is per-browser, not per-account — a new account
@@ -51,8 +51,6 @@ function Toggle({
 }
 
 export default function SettingsCard() {
-  const [subdomain, setSubdomain] = useState("");
-  const [subdomainSaved, setSubdomainSaved] = useState(false);
   const [emailPing, setEmailPing] = useState(false);
   const [slackPing, setSlackPing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -67,13 +65,11 @@ export default function SettingsCard() {
         if (!res.ok) throw new Error("Could not load settings.");
         const data = (await res.json()) as {
           settings?: {
-            subdomain?: string;
             emailPing?: boolean;
             slackPing?: boolean;
           };
         };
         if (!alive) return;
-        setSubdomain(data.settings?.subdomain ?? "");
         setEmailPing(data.settings?.emailPing ?? false);
         setSlackPing(data.settings?.slackPing ?? false);
       } catch {
@@ -88,7 +84,6 @@ export default function SettingsCard() {
   }, []);
 
   const saveSettings = async (next: {
-    subdomain?: string;
     emailPing?: boolean;
     slackPing?: boolean;
   }) => {
@@ -108,13 +103,6 @@ export default function SettingsCard() {
     }
   };
 
-  const saveSubdomain = () => {
-    void saveSettings({ subdomain: subdomain.trim() }).then(() => {
-      setSubdomainSaved(true);
-      window.setTimeout(() => setSubdomainSaved(false), 2500);
-    });
-  };
-
   const setPing = (key: "emailPing" | "slackPing", value: boolean) => {
     if (key === "emailPing") setEmailPing(value);
     else setSlackPing(value);
@@ -131,7 +119,7 @@ export default function SettingsCard() {
     >
       <h2 className="text-lg font-bold tracking-tight">Settings</h2>
       <p className="mt-1 text-xs leading-relaxed text-white/50">
-        Your links, your domain, your pings.
+        Your signup pings.
       </p>
 
       {loadError && (
@@ -140,47 +128,7 @@ export default function SettingsCard() {
         </p>
       )}
 
-      <div className="mt-5">
-        <label className="flex flex-col gap-1.5">
-          <span className="font-mono text-[10px] font-bold tracking-widest text-white/40 uppercase">
-            Custom subdomain
-          </span>
-          <span className="text-xs leading-relaxed text-white/50">
-            Your own subdomain for short links, instead of the shared one.
-          </span>
-          <span className="flex flex-col gap-2 sm:flex-row">
-            <span className="flex min-w-0 flex-1 items-center rounded-lg border border-white/10 bg-white/5 focus-within:border-primary/60">
-              <input
-                type="text"
-                value={subdomain}
-                onChange={(e) => setSubdomain(e.target.value)}
-                placeholder="go"
-                autoComplete="off"
-                disabled={loading}
-                className="w-full min-w-0 bg-transparent px-4 py-3 text-sm text-white placeholder:text-white/30 focus:outline-none disabled:opacity-40"
-              />
-              <span className="shrink-0 pr-4 font-mono text-xs text-white/40">
-                .signupsleuth.com
-              </span>
-            </span>
-            <button
-              type="button"
-              onClick={saveSubdomain}
-              disabled={loading}
-              className="shrink-0 rounded-lg border border-white/10 bg-white/5 px-5 py-3 font-mono text-xs font-bold tracking-widest text-white uppercase transition-all duration-200 hover:border-primary/50 hover:text-primary active:scale-[0.98] disabled:opacity-40"
-            >
-              {subdomainSaved ? "Saved" : "Save"}
-            </button>
-          </span>
-        </label>
-        {subdomainSaved && (
-          <p className="mt-2 text-xs text-primary">
-            Saved. It connects when auth exists.
-          </p>
-        )}
-      </div>
-
-      <div className="mt-6 space-y-4 border-t border-white/10 pt-5">
+      <div className="mt-5 space-y-4">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-sm font-semibold">Ping per signup, by email</p>

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { SignOutButton, useUser } from "@clerk/nextjs";
 import SettingsCard from "@/components/dashboard/SettingsCard";
+import { SettingsSkeleton } from "@/components/dashboard/Skeleton";
 import { isClerkConfigured, clerkErrorMessage } from "@/lib/clerk";
 
 function SettingsContent() {
@@ -24,7 +25,7 @@ function SettingsContent() {
   }, [isLoaded, user]);
 
   if (!isLoaded) {
-    return <p className="text-sm text-white/50">Loading your account…</p>;
+    return <SettingsSkeleton />;
   }
 
   if (!user) {

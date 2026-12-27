@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Suspense } from "react";
 import { auth } from "@clerk/nextjs/server";
 import DashboardShell from "@/components/dashboard/DashboardShell";
+import { GenericPageSkeleton } from "@/components/dashboard/Skeleton";
 
 /**
  * Shared app layout (29 Nov 2026): the shell mounts ONCE and persists
@@ -37,7 +38,13 @@ export default function AppLayout({
 }) {
   return (
     <Suspense
-      fallback={<main className="dark min-h-screen bg-[#101010] text-white" />}
+      fallback={
+        <main className="dark min-h-screen bg-[#101010] px-4 py-8 text-white sm:px-6">
+          <div className="mx-auto w-full max-w-5xl">
+            <GenericPageSkeleton />
+          </div>
+        </main>
+      }
     >
       <AppShell>{children}</AppShell>
     </Suspense>

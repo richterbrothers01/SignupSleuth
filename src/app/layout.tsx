@@ -100,7 +100,7 @@ const jsonLd = {
           price: "9",
           priceCurrency: "USD",
           description:
-            "Unlimited tracked links, your own subdomain, signup ping per signup.",
+            "Unlimited tracked links and unlimited signups.",
         },
       ],
     },

@@ -27,7 +27,7 @@ const SECTIONS: { heading: string; body: string[] }[] = [
   {
     heading: "3. Pro plan: $9 a month",
     body: [
-      "Pro costs $9 a month and includes unlimited links, unlimited signups, and a custom subdomain for your short links.",
+      "Pro costs $9 a month and includes unlimited links and unlimited signups.",
       "Pro is billed monthly. You can cancel at any time, and Pro stays active until the end of the month you already paid for. After that, your account moves back to the free plan, and your first 15 links keep working.",
       "Prices may change. If the price changes, we will tell you before the new price applies, and you can cancel before it does.",
     ],
