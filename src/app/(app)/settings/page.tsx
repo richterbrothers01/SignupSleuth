@@ -24,8 +24,9 @@ function SettingsContent() {
     }
   }, [isLoaded, user]);
 
-  // Shell owns the only skeleton; reveal when Clerk has loaded.
-  usePageReady(isLoaded);
+  // Reveal immediately; Clerk data fills in when loaded. Gating on
+  // isLoaded trapped this page behind the skeleton (ready race).
+  usePageReady(true);
 
   if (!isLoaded) {
     return null;
@@ -233,8 +234,7 @@ function SettingsContent() {
 }
 
 export default function SettingsPage() {
-  // Without Clerk there is nothing to wait for.
-  usePageReady(!isClerkConfigured);
+  usePageReady(true);
   return (
     <>
       <div className="mb-6">

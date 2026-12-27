@@ -201,6 +201,7 @@ export default function DashboardSidebar({
             else itemRefs.current.delete(item.key);
           }}
           href={item.href}
+          prefetch={true}
           onClick={(e) => {
             onCloseMobile();
             // Optimistic: move pill + show skeleton THIS click, no wait

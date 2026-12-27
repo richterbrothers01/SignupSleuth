@@ -4,12 +4,14 @@ import { createContext, useContext, useEffect } from "react";
 import { usePathname } from "next/navigation";
 
 /**
- * ONE skeleton rule (27 Dec 2026): the shell owns the only skeleton.
- * It appears the instant a nav item is clicked and stays up — one
- * continuous skeleton, never a second one — until the destination
- * page reports through this context that its data is ready. Pages
- * must NOT render their own skeleton; they call usePageReady(!loading)
- * and the shell reveals them when it fires.
+ * Skeleton rule (27 Dec 2026): the shell owns the only skeleton and
+ * it is NOT compulsory — content shows as soon as it is ready, the
+ * skeleton appears only if loading passes 300ms, and it auto-
+ * dismisses after 4s. Pages must NOT render their own skeleton;
+ * they call usePageReady(!loading) and the shell reveals them the
+ * moment it fires. The shell remembers reported-ready paths so an
+ * instant-ready page (Settings) can never be re-gated by the
+ * route-change effect in the same batch.
  */
 export type PageReadyContextValue = {
   /** Path the shell skeleton is currently gating, or null. */

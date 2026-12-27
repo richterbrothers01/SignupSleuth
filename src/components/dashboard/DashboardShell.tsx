@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Menu01Icon } from "hugeicons-react";
 import { cn } from "@/lib/utils";
 import { isClerkConfigured } from "@/lib/clerk";
@@ -113,39 +113,70 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname() ?? "";
   const routeActive: ShellPage | null = PATH_TO_PAGE[pathname] ?? null;
-  // ONE skeleton, owned here. `gate` is raised the instant a nav item
-  // is clicked (pill + skeleton react with no delay) and stays up as
-  // ONE continuous skeleton until the destination page reports its
-  // data ready via PageReadyContext — it does NOT clear when the
-  // route lands, because that hand-off to a second, page-internal
-  // skeleton is exactly the double-loader the user kept seeing.
-  // Pages render no skeleton of their own; while gated they mount
-  // hidden underneath so their fetch runs, then get revealed.
-  const [gate, setGate] = useState<{ page: ShellPage; path: string } | null>(
-    () =>
-      routeActive && !AUTO_READY.has(routeActive)
-        ? { page: routeActive, path: pathname }
-        : null
-  );
-  const active: ShellPage | null = gate?.page ?? routeActive;
+  // Skeleton is NOT compulsory (27 Dec 2026): content shows the
+  // moment it is ready. `pending` only moves the pill instantly on
+  // click; the skeleton appears solely if the destination is still
+  // not ready after 300ms, and it auto-dismisses after 4s at the
+  // latest — never a 15s gate hiding loaded content.
+  //
+  // Root cause of the old ~15s Settings trap: Settings/Subscribe/
+  // Donate report ready instantly on mount. That report and this
+  // shell's pathname effect re-raising the gate landed in the same
+  // React batch (ready -> clear -> re-gate), net gatePath string
+  // unchanged, so usePageReady's effect never re-ran and the ready
+  // signal was lost until the 15s failsafe. Fix: remember reported-
+  // ready paths in a ref and never re-gate a path that already
+  // reported ready for this navigation.
+  const router = useRouter();
+  const [pending, setPending] = useState<{ page: ShellPage; path: string } | null>(null);
+  const [showSkeleton, setShowSkeleton] = useState(false);
+  const readyPathsRef = useRef<Set<string>>(new Set());
+  const active: ShellPage | null = pending?.page ?? routeActive;
+  const gate = showSkeleton ? pending : null;
 
   const onNavigate = useCallback(
     (page: ShellPage) => {
       if (page === routeActive) return;
-      setGate({ page, path: PAGE_TO_PATH[page] });
+      readyPathsRef.current.delete(PAGE_TO_PATH[page]);
+      setShowSkeleton(false);
+      setPending({ page, path: PAGE_TO_PATH[page] });
     },
     [routeActive]
   );
 
   const reportReady = useCallback((path: string) => {
-    setGate((prev) => (prev && prev.path === path ? null : prev));
+    readyPathsRef.current.add(path);
+    setPending((prev) => (prev && prev.path === path ? null : prev));
+    setShowSkeleton(false);
   }, []);
 
-  // Navigation that did not come through the sidebar (command
-  // palette, in-page links, back/forward): gate the landed page the
-  // same way, unless a click already gated exactly this path.
+  // Prefetch every main route once the shell is up (idle), so clicks
+  // land on already-fetched pages instead of waiting on the network.
   useEffect(() => {
-    setGate((prev) => {
+    const paths = ["/dashboard", "/analytics", "/groups", "/subscribe", "/donate", "/settings"];
+    const run = () => paths.forEach((path) => router.prefetch(path));
+    const idle = window.requestIdleCallback?.(run, { timeout: 2000 });
+    if (idle === undefined) {
+      const t = setTimeout(run, 500);
+      return () => clearTimeout(t);
+    }
+    return () => window.cancelIdleCallback?.(idle);
+  }, [router]);
+
+  // Navigation that did not come through the sidebar (command
+  // palette, in-page links, back/forward): track it the same way,
+  // unless the page already reported ready (the Settings race) or
+  // a click already tracked exactly this path.
+  useEffect(() => {
+    // A ready mark only counts for the navigation that produced it.
+    readyPathsRef.current.forEach((path) => {
+      if (path !== pathname) readyPathsRef.current.delete(path);
+    });
+    if (readyPathsRef.current.has(pathname)) {
+      setPending((prev) => (prev && prev.path === pathname ? null : prev));
+      return;
+    }
+    setPending((prev) => {
       if (prev && prev.path === pathname) return prev;
       return routeActive && !AUTO_READY.has(routeActive)
         ? { page: routeActive, path: pathname }
@@ -157,22 +188,32 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
 
   // Server-rendered pages are ready when the route lands.
   useEffect(() => {
-    if (gate && gate.path === pathname && AUTO_READY.has(gate.page)) {
-      setGate(null);
+    if (pending && pending.path === pathname && AUTO_READY.has(pending.page)) {
+      reportReady(pathname);
     }
-  }, [gate, pathname]);
+  }, [pending, pathname, reportReady]);
 
-  // Failsafe: never trap the user behind a skeleton. Page fetches
-  // time out at 10s, so 15s means something else went wrong.
+  // Skeleton only if still loading after 300ms; hard cap 4s so it
+  // can never trap loaded content behind it.
   useEffect(() => {
-    if (!gate) return;
-    const t = setTimeout(() => setGate(null), 15_000);
-    return () => clearTimeout(t);
-  }, [gate]);
+    if (!pending) {
+      setShowSkeleton(false);
+      return;
+    }
+    const show = setTimeout(() => setShowSkeleton(true), 300);
+    const cap = setTimeout(() => {
+      setShowSkeleton(false);
+      setPending(null);
+    }, 4_000);
+    return () => {
+      clearTimeout(show);
+      clearTimeout(cap);
+    };
+  }, [pending]);
 
   const pageReady = useMemo(
-    () => ({ gatePath: gate?.path ?? null, reportReady }),
-    [gate, reportReady]
+    () => ({ gatePath: pending?.path ?? null, reportReady }),
+    [pending, reportReady]
   );
 
   // Lock body scroll while the mobile drawer is open.
@@ -240,27 +281,23 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
-          {/* The one and only skeleton. Keyed by target page so the
-              same skeleton element (and its shimmer) continues across
-              the route landing instead of restarting as a second
-              loader. Children stay mounted underneath, hidden, so
-              the destination page fetches while this is up; the page
-              reports ready and only then is it revealed. */}
-          {gate && (
+          {/* Skeleton only when loading passes 300ms. Children are
+              never hidden behind a gate: they mount and show the
+              moment they are ready; the skeleton merely stands in
+              while the destination is still loading. */}
+          {gate ? (
             <div key={`gate-${gate.page}`} aria-busy="true">
               {(PAGE_SKELETON[gate.page] ?? (() => <LegalSkeleton />))()}
             </div>
-          )}
+          ) : null}
           <PageReadyContext.Provider value={pageReady}>
             <motion.div
               key={pathname}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.22, ease: "easeOut" }}
+              className={gate ? "hidden" : undefined}
               aria-hidden={gate ? true : undefined}
-              className={
-                gate ? "invisible h-0 overflow-hidden" : undefined
-              }
             >
               {children}
             </motion.div>
