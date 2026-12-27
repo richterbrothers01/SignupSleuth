@@ -23,6 +23,16 @@
  * Manual override, only if auto-detect does not fit your site:
  *   SignupSleuth.reportSignup();
  * Call it after a signup succeeds. It is optional, never required.
+ *
+ * Google/Apple (OAuth) sign-up leaves your site and returns straight
+ * to your app, so the signup page never sees success. For OAuth,
+ * also install this line on the page users land on after sign-up
+ * and call, with the account's creation time from your auth system:
+ *   SignupSleuth.reportSignupIfNewAccount(user.createdAt);
+ * It reports only when the account was created in the last
+ * 5 minutes, so a returning user signing in with Google/Apple —
+ * including from your sign-in page — is never counted as a signup.
+ * If the account is older, the stored code is cleared instead.
  */
 (function () {
   var CODE_KEY = "ss_ref";
@@ -385,6 +395,50 @@
 
   } // end if (!CAPTURE_ONLY)
 
+  // --- OAuth (Google/Apple) start marker --------------------------------
+  // Clicking a Continue-with-Google/Apple button leaves the site.
+  // Mark the start and pin one attemptId, so the report after the
+  // return (reportSignupIfNewAccount on the landing page) dedupes
+  // to exactly one signup even across reloads. Marking only: this
+  // never reports by itself, because a returning user clicking the
+  // same button must not be counted.
+  document.addEventListener(
+    "click",
+    function (event) {
+      try {
+        if (!readCode() || reported) return;
+        var el = event.target;
+        var btn =
+          el && el.closest ? el.closest("button, a, [role='button']") : null;
+        if (!btn) return;
+        var label = (
+          (btn.innerText || btn.textContent || "") +
+          " " +
+          (btn.getAttribute("href") || "") +
+          " " +
+          (btn.getAttribute("aria-label") || "")
+        ).toLowerCase();
+        var isOAuth =
+          label.indexOf("google") !== -1 || label.indexOf("apple") !== -1;
+        if (!isOAuth) return;
+        lsSet("ss_oauth_started", String(Date.now()));
+        if (!lsGet("ss_attempt_id")) lsSet("ss_attempt_id", uuid());
+      } catch (e) {
+        // Observation only; never break the click.
+      }
+    },
+    true
+  );
+  // A stale OAuth marker (started over 30 minutes ago) is dropped.
+  try {
+    var oauthStarted = Number(lsGet("ss_oauth_started") || 0);
+    if (oauthStarted && Date.now() - oauthStarted > 30 * 60 * 1000) {
+      lsRemove("ss_oauth_started");
+    }
+  } catch (e) {
+    // Ignore.
+  }
+
   window.SignupSleuth = {
     /**
      * Optional manual override. Call after a signup succeeds, only when
@@ -393,8 +447,39 @@
      * stored code or the report failed. The stored code is cleared on
      * success, so one visit reports one signup.
      */
-    reportSignup: function () {
-      return report(undefined);
+    reportSignup: function (attemptId) {
+      return report(attemptId || lsGet("ss_attempt_id") || undefined);
+    },
+    /**
+     * OAuth return: call on the page users land on after Google/
+     * Apple sign-up or sign-in, passing the account creation time
+     * (Date, epoch ms, or ISO string) from your auth system.
+     * Reports only for a brand-new account (created within the
+     * last 5 minutes); a returning account clears the stored code
+     * and reports nothing. Resolves true only when reported.
+     */
+    reportSignupIfNewAccount: function (createdAt) {
+      var createdMs =
+        createdAt instanceof Date
+          ? createdAt.getTime()
+          : typeof createdAt === "number"
+            ? createdAt
+            : Date.parse(String(createdAt || ""));
+      lsRemove("ss_oauth_started");
+      if (!readCode()) return Promise.resolve(false);
+      var age = Date.now() - createdMs;
+      if (!isFinite(createdMs) || age < -60000 || age > 5 * 60 * 1000) {
+        // Returning user (or unknown creation time): never count a
+        // sign-in as a signup, and do not keep the code around.
+        lsRemove(CODE_KEY);
+        lsRemove("ss_attempt_id");
+        return Promise.resolve(false);
+      }
+      if (!lsGet("ss_attempt_id")) lsSet("ss_attempt_id", uuid());
+      return report(lsGet("ss_attempt_id")).then(function (ok) {
+        if (ok) lsRemove("ss_attempt_id");
+        return ok;
+      });
     },
   };
 })();

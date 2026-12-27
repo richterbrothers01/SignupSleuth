@@ -1,10 +1,34 @@
 "use client";
 
 import { useState } from "react";
+import {
+  DotsThreeCircle,
+  InstagramLogo,
+  RedditLogo,
+  XLogo,
+  YoutubeLogo,
+} from "@phosphor-icons/react";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { CHANNELS, FREE_LINK_LIMIT, type Channel, type LinkRecord } from "@/lib/types";
 import CopyButton from "./CopyButton";
+
+/** Proper channel logos, same circle-expand treatment as COPY FOR AI. */
+const CHANNEL_LOGOS: Record<Channel, typeof InstagramLogo> = {
+  Instagram: InstagramLogo,
+  X: XLogo,
+  Reddit: RedditLogo,
+  YouTube: YoutubeLogo,
+  Other: DotsThreeCircle,
+};
+
+const CHANNEL_WIDTHS: Record<Channel, number> = {
+  Instagram: 112,
+  X: 54,
+  Reddit: 86,
+  YouTube: 98,
+  Other: 78,
+};
 
 interface CreatedLink {
   url: string;
@@ -32,6 +56,7 @@ export default function CreateLinkCard({
   const [destination, setDestination] = useState(defaultDestination ?? "");
   const [name, setName] = useState("");
   const [channel, setChannel] = useState<Channel>("Instagram");
+  const [hoverChannel, setHoverChannel] = useState<Channel | null>(null);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<CreatedLink | null>(null);
   const [busy, setBusy] = useState(false);
@@ -96,8 +121,8 @@ export default function CreateLinkCard({
       aria-label="Create a link"
       className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-sm sm:p-6"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
           <h2 className="text-lg font-bold tracking-tight">Create a link</h2>
           <p className="mt-1 text-xs leading-relaxed text-white/50">
             One link per post. Type your domain only — we find your signup
@@ -105,7 +130,7 @@ export default function CreateLinkCard({
             that post.
           </p>
         </div>
-        <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 font-mono text-[11px] font-bold text-white/70">
+        <span className="shrink-0 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 font-mono text-[11px] font-bold whitespace-nowrap text-white/70">
           Free for {FREE_LINK_LIMIT} links: {linksUsed} of {FREE_LINK_LIMIT} used
         </span>
       </div>
@@ -157,23 +182,46 @@ export default function CreateLinkCard({
             <span className="font-mono text-[10px] font-bold tracking-widest text-white/40 uppercase">
               Channel
             </span>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Channel">
-              {CHANNELS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setChannel(c)}
-                  aria-pressed={channel === c}
-                  className={cn(
-                    "rounded-full border px-3 py-2 font-mono text-[11px] font-bold transition-all duration-200 active:scale-[0.97]",
-                    channel === c
-                      ? "border-primary bg-primary text-[#101010]"
-                      : "border-white/10 bg-white/5 text-white/60 hover:border-white/25 hover:text-white"
-                  )}
-                >
-                  {c}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Channel">
+              {CHANNELS.map((c) => {
+                const Logo = CHANNEL_LOGOS[c];
+                const expanded = hoverChannel === c;
+                const selected = channel === c;
+                return (
+                  <motion.button
+                    key={c}
+                    type="button"
+                    onClick={() => setChannel(c)}
+                    onHoverStart={() => setHoverChannel(c)}
+                    onHoverEnd={() => setHoverChannel(null)}
+                    onFocus={() => setHoverChannel(c)}
+                    onBlur={() => setHoverChannel(null)}
+                    aria-pressed={selected}
+                    aria-label={c}
+                    title={c}
+                    whileTap={{ scale: 0.94 }}
+                    initial={false}
+                    animate={{ width: expanded ? CHANNEL_WIDTHS[c] : 36 }}
+                    transition={{ type: "spring", stiffness: 420, damping: 20, mass: 0.75 }}
+                    className={cn(
+                      "inline-flex h-9 shrink-0 items-center gap-2 overflow-hidden rounded-full border pr-0 pl-[9px] text-xs font-bold whitespace-nowrap transition-colors duration-150",
+                      selected
+                        ? "border-primary bg-primary text-[#101010]"
+                        : "border-white/12 bg-white/[0.04] text-white/75 hover:border-white/25 hover:text-white"
+                    )}
+                  >
+                    <Logo aria-hidden="true" size={16} weight="fill" className="shrink-0" />
+                    <motion.span
+                      aria-hidden="true"
+                      initial={false}
+                      animate={{ opacity: expanded ? 1 : 0, x: expanded ? 0 : -4 }}
+                      transition={{ duration: 0.16, ease: "easeOut" }}
+                    >
+                      {c}
+                    </motion.span>
+                  </motion.button>
+                );
+              })}
             </div>
           </div>
         </div>

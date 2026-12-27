@@ -11,6 +11,7 @@ import GitHubStarsButton from "@/components/GitHubStarsButton";
 import ProfileDropdown from "@/components/ProfileDropdown";
 import CommandPalette from "@/components/command/CommandPalette";
 import DashboardSidebar from "./DashboardSidebar";
+import OAuthAttribution from "./OAuthAttribution";
 import { PageReadyContext } from "./page-ready";
 import {
   AnalyticsSkeleton,
@@ -226,6 +227,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="dark min-h-screen overflow-x-hidden bg-[#101010] text-white">
+      {isClerkConfigured && <OAuthAttribution />}
       <AnimatePresence>
         {mobileOpen && (
           <motion.div

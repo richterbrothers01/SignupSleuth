@@ -41,7 +41,9 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 declare global {
   interface Window {
-    SignupSleuth?: { reportSignup: () => Promise<boolean> };
+    SignupSleuth?: {
+      reportSignup: (attemptId?: string) => Promise<boolean>;
+    };
   }
 }
 
@@ -199,8 +201,17 @@ function SignupForm() {
         // snippet no-ops when no ss_ref code was stored, and clears
         // the code on success so auto-detect cannot double-report.
         try {
+          // One attemptId for this signup, shared with the dashboard
+          // OAuth report, so the server dedupes to exactly one row
+          // even if both paths fire.
+          let attemptId = window.localStorage.getItem("ss_attempt_id");
+          if (!attemptId) {
+            attemptId = window.crypto.randomUUID();
+            window.localStorage.setItem("ss_attempt_id", attemptId);
+          }
           const reported = await Promise.race([
-            window.SignupSleuth?.reportSignup() ?? Promise.resolve(false),
+            window.SignupSleuth?.reportSignup(attemptId) ??
+              Promise.resolve(false),
             new Promise<boolean>((resolve) =>
               window.setTimeout(() => resolve(false), 2000)
             ),
@@ -222,10 +233,13 @@ function SignupForm() {
               const res = await fetch("/api/signups", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ code, source: "link" }),
+                body: JSON.stringify({ code, source: "link", attemptId }),
                 keepalive: true,
               });
-              if (res.ok) window.localStorage.removeItem("ss_ref");
+              if (res.ok) {
+                window.localStorage.removeItem("ss_ref");
+                window.localStorage.removeItem("ss_attempt_id");
+              }
             }
           }
         } catch {

@@ -20,10 +20,12 @@ function agentPrompt(agent: string): string {
   return [
     `Install SignupSleuth on my signup page (${agent}).`,
     ``,
-    `Add this one line before </body> on the page where people create an account (only that page, not site-wide):`,
+    `Add this one line before </body> on the page where people create an account:`,
     SCRIPT_TAG,
     ``,
-    `That is the whole integration. Do not add a hidden field, do not change my signup form, and do not send anything yourself — the snippet reads the ss_ref code from the URL, stores it, and reports the signup after the account is created.`,
+    `Do not add a hidden field and do not change my signup form — the snippet reads the ss_ref code from the URL, stores it, and reports email signups automatically after the account is created.`,
+    ``,
+    `Google/Apple sign-up leaves the site and returns straight to the app, so also add the same line on the page users land on after sign-up, and there call SignupSleuth.reportSignupIfNewAccount(user.createdAt) with the account creation time from my auth system. It reports only brand-new accounts, so returning users signing in with Google/Apple (including from the sign-in page) are never counted.`,
     ``,
     `Then verify: open one of my SignupSleuth short links, check the signup page URL ends with ?ss_ref=<code>, create a test account, and confirm the signup appears in my SignupSleuth dashboard under that post. Tell me exactly which file you changed.`,
   ].join("\n");

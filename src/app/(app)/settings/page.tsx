@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { SignOutButton, useUser } from "@clerk/nextjs";
+import { useUser } from "@clerk/nextjs";
+import { requestLogout } from "@/components/LogoutWarning";
 import SettingsCard from "@/components/dashboard/SettingsCard";
 import { usePageReady } from "@/components/dashboard/page-ready";
 import { isClerkConfigured, clerkErrorMessage } from "@/lib/clerk";
@@ -145,14 +146,13 @@ function SettingsContent() {
           <span className="flex-1 text-xs leading-relaxed text-white/50">
             Sign out of this account on this device.
           </span>
-          <SignOutButton redirectUrl="/">
-            <button
+          <button
               type="button"
+              onClick={requestLogout}
               className="rounded-lg border border-white/10 bg-white/5 px-4 py-2.5 font-mono text-xs font-bold tracking-widest text-white uppercase transition-all duration-200 hover:border-white/25 hover:text-white active:scale-[0.98]"
             >
               Log out
-            </button>
-          </SignOutButton>
+          </button>
         </div>
       </motion.section>
 

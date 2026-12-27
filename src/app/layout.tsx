@@ -5,6 +5,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import CookieBanner from "@/components/cookie-banner";
 import MobileGate from "@/components/MobileGate";
+import LogoutWarning from "@/components/LogoutWarning";
 
 const inter = Inter({
   variable: "--font-sans",
@@ -174,6 +175,7 @@ export default function RootLayout({
             afterSignOutUrl="/"
           >
             {body}
+            <LogoutWarning />
           </ClerkProvider>
         ) : (
           body

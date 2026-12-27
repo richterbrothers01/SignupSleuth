@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { SignOutButton, useUser } from "@clerk/nextjs";
+import { useUser } from "@clerk/nextjs";
+import { requestLogout } from "@/components/LogoutWarning";
 import { cn } from "@/lib/utils";
 import {
   applyTheme,
@@ -171,11 +172,9 @@ export default function ProfileDropdown() {
             </div>
 
             <div className="border-t border-white/10 p-1.5">
-              <SignOutButton redirectUrl="/">
-                <button type="button" className={cn(menuItem, "text-red-300 hover:text-red-200")}>
+              <button type="button" onClick={requestLogout} className={cn(menuItem, "text-red-300 hover:text-red-200")}>
                   Sign out
                 </button>
-              </SignOutButton>
             </div>
           </motion.div>
         )}

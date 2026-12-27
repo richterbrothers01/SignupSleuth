@@ -9,7 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import { useAuth, useClerk } from "@clerk/nextjs";
+import { useAuth } from "@clerk/nextjs";
+import { requestLogout } from "@/components/LogoutWarning";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Search,
@@ -78,7 +79,6 @@ export default function CommandPalette({
 }) {
   const router = useRouter();
   const { isSignedIn } = useAuth();
-  const { signOut } = useClerk();
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -196,12 +196,12 @@ export default function CommandPalette({
         section: "Settings",
         icon: <LogOut size={16} />,
         action: () => {
-          void signOut().then(() => router.push("/"));
+          requestLogout();
         },
       });
     }
     return list;
-  }, [isSignedIn, router, signOut]);
+  }, [isSignedIn, router]);
 
   useEffect(() => {
     if (isOpen) {

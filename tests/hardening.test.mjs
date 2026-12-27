@@ -283,3 +283,60 @@ test("detect: real probed signup form counts, shell-only paths skipped", async (
     assert.equal(r.detected, true);
   } finally { restore(); }
 });
+
+const { oauthAttributionDecision } = await import(
+  "../src/lib/oauth-attribution.ts"
+);
+
+test("oauth attribution: brand-new Google/Apple account reports", () => {
+  const now = 1_800_000_000_000;
+  // Created 30s ago (OAuth return), code stored, never reported.
+  assert.equal(
+    oauthAttributionDecision({
+      code: "brave-123456",
+      userId: "user_new",
+      createdAt: new Date(now - 30_000),
+      reportedForUserId: null,
+      now,
+    }),
+    "report"
+  );
+});
+
+test("oauth attribution: returning sign-in never counts, code cleared", () => {
+  const now = 1_800_000_000_000;
+  // Account created 30 days ago, clicked link, signed in with Google
+  // from the sign-in page: not a signup.
+  assert.equal(
+    oauthAttributionDecision({
+      code: "brave-123456",
+      userId: "user_old",
+      createdAt: now - 30 * 24 * 60 * 60 * 1000,
+      reportedForUserId: null,
+      now,
+    }),
+    "clear"
+  );
+  // Already reported for this user: never twice.
+  assert.equal(
+    oauthAttributionDecision({
+      code: "brave-123456",
+      userId: "user_new",
+      createdAt: now - 30_000,
+      reportedForUserId: "user_new",
+      now,
+    }),
+    "clear"
+  );
+  // No code: nothing to do.
+  assert.equal(
+    oauthAttributionDecision({
+      code: null,
+      userId: "user_new",
+      createdAt: now,
+      reportedForUserId: null,
+      now,
+    }),
+    "ignore"
+  );
+});

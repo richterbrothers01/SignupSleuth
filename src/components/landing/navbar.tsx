@@ -3,7 +3,8 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { GithubIcon, NewTwitterIcon, Menu01Icon, Cancel01Icon } from "hugeicons-react";
-import { SignOutButton, useAuth } from "@clerk/nextjs";
+import { useAuth } from "@clerk/nextjs";
+import { requestLogout } from "@/components/LogoutWarning";
 import { cn } from "@/lib/utils";
 import LogoMark from "./logo";
 import ThemeToggle from "@/components/theme-toggle";
@@ -113,14 +114,13 @@ function MobileAuth() {
       >
         Go to dashboard
       </Link>
-      <SignOutButton redirectUrl="/">
-        <button
+      <button
           type="button"
+          onClick={requestLogout}
           className="w-full text-center border border-white/10 font-mono font-bold tracking-widest uppercase px-4 py-4 text-xs hover:bg-white/5 transition-colors"
         >
           Sign out
-        </button>
-      </SignOutButton>
+      </button>
     </>
   );
 }
