@@ -14,7 +14,7 @@ import CopyButton from "./CopyButton";
  */
 
 const SCRIPT_TAG =
-  '<script src="https://signupsleuth.vercel.app/snippet.js"></script>';
+  '<script src="https://sign.upsleuth.workers.dev/snippet.js"></script>';
 
 function agentPrompt(agent: string): string {
   return [
@@ -176,7 +176,7 @@ function CodeBlock() {
           <span className="text-[#ffd479]">src</span>
           <span className="text-white/50">=</span>
           <span className="text-[#a3ff12]">
-            &quot;https://signupsleuth.vercel.app/snippet.js&quot;
+            &quot;https://sign.upsleuth.workers.dev/snippet.js&quot;
           </span>
           <span className="text-white/50">&gt;&lt;/</span>
           <span className="font-bold text-[#ff7a93]">script</span>

@@ -2,7 +2,7 @@
  * SignupSleuth snippet — ONE line. Paste this on your signup page and
  * nothing else:
  *
- *   <script src="https://signupsleuth.vercel.app/snippet.js"></script>
+ *   <script src="https://sign.upsleuth.workers.dev/snippet.js"></script>
  *
  * That is the whole integration. The script saves the ss_ref code from
  * the URL (a visitor who clicked one of your short links lands with
@@ -27,8 +27,19 @@
 (function () {
   var CODE_KEY = "ss_ref";
   var PENDING_KEY = "ss_pending";
-  var API_URL = "https://signupsleuth.vercel.app/api/signups";
-  var RETRACT_URL = "https://signupsleuth.vercel.app/api/signups/retract";
+  // Report back to whichever host served this script, so the
+  // workers.dev snippet posts to workers.dev and older vercel.app
+  // installs keep posting to vercel.app (same database either way).
+  var ORIGIN = "https://sign.upsleuth.workers.dev";
+  try {
+    if (document.currentScript && document.currentScript.src) {
+      ORIGIN = new URL(document.currentScript.src).origin;
+    }
+  } catch (e) {
+    // Keep the default origin.
+  }
+  var API_URL = ORIGIN + "/api/signups";
+  var RETRACT_URL = ORIGIN + "/api/signups/retract";
 
   function lsGet(key) {
     try {

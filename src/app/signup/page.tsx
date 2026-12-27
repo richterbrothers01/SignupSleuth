@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import Script from "next/script";
 import { useRouter } from "next/navigation";
 import { useAuth, useSignUp } from "@clerk/nextjs";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -37,6 +38,12 @@ import {
 } from "@/lib/clerk";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+declare global {
+  interface Window {
+    SignupSleuth?: { reportSignup: () => Promise<boolean> };
+  }
+}
 
 type OAuthStrategy = "oauth_google" | "oauth_apple";
 
@@ -187,6 +194,18 @@ function SignupForm() {
     if (!aliveRef.current) return false;
     const { error: finError } = await signUp.finalize({
       navigate: async ({ decorateUrl }) => {
+        // Dogfood: report this signup to SignupSleuth itself before
+        // leaving, so the fetch is not cancelled by navigation. The
+        // snippet no-ops when no ss_ref code was stored, and clears
+        // the code on success so auto-detect cannot double-report.
+        try {
+          await Promise.race([
+            window.SignupSleuth?.reportSignup() ?? Promise.resolve(false),
+            new Promise((resolve) => window.setTimeout(resolve, 2000)),
+          ]);
+        } catch {
+          // Attribution must never block entering the dashboard.
+        }
         router.push(decorateUrl("/dashboard"));
       },
     });
@@ -822,8 +841,17 @@ export default function SignupPage() {
     : "Sign-up is not connected yet.";
 
   return (
-    <AuthShell title={title} sub={sub}>
-      {configured ? <SignupForm /> : <NotConfigured />}
-    </AuthShell>
+    <>
+      {/* Dogfood: SignupSleuth's own one-line snippet, exactly as
+          customers install it. It stores ss_ref from the URL and
+          reports the signup (see finalizeAndGo). */}
+      <Script
+        src="https://sign.upsleuth.workers.dev/snippet.js"
+        strategy="afterInteractive"
+      />
+      <AuthShell title={title} sub={sub}>
+        {configured ? <SignupForm /> : <NotConfigured />}
+      </AuthShell>
+    </>
   );
 }
