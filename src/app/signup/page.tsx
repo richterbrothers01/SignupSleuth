@@ -199,10 +199,35 @@ function SignupForm() {
         // snippet no-ops when no ss_ref code was stored, and clears
         // the code on success so auto-detect cannot double-report.
         try {
-          await Promise.race([
+          const reported = await Promise.race([
             window.SignupSleuth?.reportSignup() ?? Promise.resolve(false),
-            new Promise((resolve) => window.setTimeout(resolve, 2000)),
+            new Promise<boolean>((resolve) =>
+              window.setTimeout(() => resolve(false), 2000)
+            ),
           ]);
+          if (!reported) {
+            // Fallback: snippet missing/blocked/timed out, but a code
+            // was captured (URL, localStorage from any landing page,
+            // or the ss_ref cookie). Report directly, same-origin.
+            // Clearing the code on success keeps snippet auto-detect
+            // from double-reporting (it reads the same storage).
+            const code =
+              new URLSearchParams(window.location.search).get("ss_ref") ||
+              window.localStorage.getItem("ss_ref") ||
+              document.cookie
+                .split("; ")
+                .find((row) => row.startsWith("ss_ref="))
+                ?.split("=")[1];
+            if (code) {
+              const res = await fetch("/api/signups", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ code, source: "link" }),
+                keepalive: true,
+              });
+              if (res.ok) window.localStorage.removeItem("ss_ref");
+            }
+          }
         } catch {
           // Attribution must never block entering the dashboard.
         }

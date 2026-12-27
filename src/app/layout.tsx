@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Script from "next/script";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
@@ -110,6 +111,13 @@ const jsonLd = {
 // Runs before first paint: reads the saved theme so the page never flashes
 // the wrong theme. Dark is the default when nothing is saved. "system"
 // follows the device's prefers-color-scheme.
+// Dogfood capture, before first paint: a short link can land on ANY
+// page (the homepage included), not just /signup. Store ss_ref from
+// the URL immediately, before any auth handshake redirect can strip
+// the query string. Reporting happens only on signup success (the
+// full snippet on /signup + finalizeAndGo), never here.
+const ssRefCaptureScript = `(function(){try{var c=new URLSearchParams(window.location.search).get('ss_ref');if(c)localStorage.setItem('ss_ref',c);}catch(e){}})();`;
+
 const themeScript = `(function(){try{var t=localStorage.getItem('signupsleuth-theme');if(t!=='light'&&t!=='dark'&&t!=='system')t='dark';var e=t==='system'?(window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):t;document.documentElement.setAttribute('data-theme',e);}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();`;
 
 // PostHog analytics (official snippet). The project API key is a public
@@ -132,6 +140,13 @@ export default function RootLayout({
 }>) {
   const body = (
     <>
+      {/* Dogfood: own snippet site-wide in capture-only mode, so any
+          landing page stores ss_ref. It never auto-reports here —
+          reporting is signup-success only (full snippet on /signup). */}
+      <Script
+        src="https://sign.upsleuth.workers.dev/snippet.js?capture=1"
+        strategy="afterInteractive"
+      />
       {children}
       <CookieBanner />
       <MobileGate />
@@ -141,6 +156,7 @@ export default function RootLayout({
   return (
     <html lang="en" data-theme="dark" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: ssRefCaptureScript }} />
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <script dangerouslySetInnerHTML={{ __html: posthogScript }} />
         <script

@@ -31,9 +31,19 @@
   // workers.dev snippet posts to workers.dev and older vercel.app
   // installs keep posting to vercel.app (same database either way).
   var ORIGIN = "https://sign.upsleuth.workers.dev";
+  // Capture-only mode (snippet.js?capture=1): store ss_ref from the URL
+  // and do nothing else — no form watching, no auto-report. SignupSleuth
+  // itself loads the snippet this way site-wide so a short link landing
+  // on the homepage (not /signup) still stores the code; the full
+  // snippet on the signup page does the reporting on signup success.
+  // Without this, site-wide auto-detect would false-report on login or
+  // dashboard form submits. Manual reportSignup() still works.
+  var CAPTURE_ONLY = false;
   try {
     if (document.currentScript && document.currentScript.src) {
-      ORIGIN = new URL(document.currentScript.src).origin;
+      var scriptUrl = new URL(document.currentScript.src);
+      ORIGIN = scriptUrl.origin;
+      CAPTURE_ONLY = scriptUrl.searchParams.get("capture") === "1";
     }
   } catch (e) {
     // Keep the default origin.
@@ -232,6 +242,7 @@
     return false;
   }
 
+  if (!CAPTURE_ONLY) {
   // --- Load-time checks ---------------------------------------------------
 
   // A pending attempt from before this page loaded: if the page now shows
@@ -371,6 +382,8 @@
       // Beacon failed; nothing else can be done while leaving the page.
     }
   });
+
+  } // end if (!CAPTURE_ONLY)
 
   window.SignupSleuth = {
     /**
