@@ -513,3 +513,14 @@ test("snippet: site-wide, classifies, never reads input values", () => {
   assert.doesNotMatch(src, /\.value\b(?!\s*\|\|)/);
   assert.doesNotMatch(src, /password[^\n]*\.value/);
 });
+
+test("snippet connection markers: strong only", async () => {
+  const { snippetMarkersIn } = await import("../src/lib/url-check.ts");
+  assert.equal(snippetMarkersIn('<script src="https://sign.upsleuth.workers.dev/snippet.js"></script>'), true);
+  assert.equal(snippetMarkersIn("window.__signupSleuthLoaded = true"), true);
+  assert.equal(snippetMarkersIn("SignupSleuth.reportSignup()"), true);
+  assert.equal(snippetMarkersIn("const ss_ref = 1; // signupsleuth"), true);
+  assert.equal(snippetMarkersIn("const ss_ref = 1;"), false);
+  assert.equal(snippetMarkersIn("<html>hello</html>"), false);
+  assert.equal(snippetMarkersIn(undefined), false);
+});

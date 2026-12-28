@@ -16,6 +16,7 @@ import {
   YAxis,
 } from "recharts";
 import type { LinkRecord, SignupRecord } from "@/lib/types";
+import LinkSelect from "@/components/dashboard/LinkSelect";
 
 type Period = "7" | "30" | "all";
 
@@ -321,22 +322,17 @@ export default function AnalyticsPage() {
             transition={{ duration: 0.25, ease: "easeOut" }}
             className="mb-4 flex flex-wrap items-center gap-3"
           >
-            <label className="sr-only" htmlFor="analytics-link-select">
-              Link
-            </label>
-            <select
-              id="analytics-link-select"
+            <LinkSelect
+              links={links}
+              signupCounts={Object.fromEntries(
+                links.map((l) => [
+                  l.code,
+                  signups.filter((s) => s.link_code === l.code).length,
+                ])
+              )}
               value={selectedCode}
-              onChange={(e) => setSelectedCode(e.target.value)}
-              className="rounded-lg border border-white/10 bg-[#171717] px-3 py-2 text-sm text-white outline-none focus:border-primary/60"
-            >
-              <option value="all">All links</option>
-              {links.map((l) => (
-                <option key={l.id} value={l.code}>
-                  {l.name || l.code} — {l.channel} ({l.code})
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedCode}
+            />
 
             <div
               className="flex rounded-lg border border-white/10 bg-white/[0.03] p-1"

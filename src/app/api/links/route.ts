@@ -268,6 +268,7 @@ export async function POST(request: NextRequest) {
         destination: check.destination,
         detectedSignupPage: check.detected,
         warning: check.warning ?? null,
+        connection: check.connection,
       },
       { status: 201 }
     );

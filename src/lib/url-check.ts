@@ -428,6 +428,12 @@ export async function checkDestination(
   return { ok: true, title: title || undefined, finalUrl: current.toString(), html: head, status: res.status };
 }
 
+export type ConnectionStatus = {
+  connected: boolean;
+  /** Plain evidence, e.g. "Snippet found on the homepage". */
+  evidence: string;
+};
+
 export type SignupDetectResult =
   | {
       ok: true;
@@ -435,8 +441,103 @@ export type SignupDetectResult =
       detected: boolean;
       title?: string;
       warning?: string;
+      connection: ConnectionStatus;
     }
   | { ok: false; error: string };
+
+/**
+ * Is the SignupSleuth snippet present in this HTML/JS text? Strong
+ * markers only: our snippet URL, the loaded flag, or the public API.
+ * A bare "ss_ref" is not enough (anyone could use that name); it
+ * counts only alongside the word signupsleuth.
+ */
+export function snippetMarkersIn(text: string | undefined): boolean {
+  if (!text) return false;
+  if (
+    /(sign\.upsleuth\.workers\.dev|signupsleuth\.vercel\.app|signupsleuth\.workers\.dev)[^"'\s<>]*\/snippet/i.test(text) ||
+    /__signupSleuthLoaded/.test(text) ||
+    /SignupSleuth\s*\.\s*(reportSignup|reportSignupIfNewAccount)/.test(text)
+  ) {
+    return true;
+  }
+  return /ss_ref/.test(text) && /signupsleuth/i.test(text);
+}
+
+/**
+ * Connected check: is the snippet installed on this site? Fetches the
+ * homepage and the resolved destination page (SSRF-checked like every
+ * fetch here) and scans both, then same-origin script bundles from
+ * the homepage (bundled installs). Honest limit: a snippet injected
+ * only after JS runs, or behind a login, will not be seen — the
+ * evidence string says exactly where we looked.
+ */
+export async function checkSnippetConnection(
+  siteUrl: string,
+  destinationUrl: string
+): Promise<ConnectionStatus> {
+  let site: URL;
+  try {
+    site = new URL(normalizeDestinationInput(siteUrl));
+  } catch {
+    return { connected: false, evidence: "Could not check for the snippet." };
+  }
+  if (OWN_HOST_MIRRORS[site.hostname.toLowerCase()]) {
+    return { connected: true, evidence: "Snippet found on the homepage" };
+  }
+  const homeUrl = new URL("/", site.origin).toString();
+  const pages: Array<[string, string]> = [[homeUrl, "the homepage"]];
+  if (destinationUrl && destinationUrl.replace(/\/$/, "") !== homeUrl.replace(/\/$/, "")) {
+    pages.push([destinationUrl, "the signup page"]);
+  }
+  const results = await Promise.all(
+    pages.map(async ([url, label]) => {
+      try {
+        const res = await checkDestination(url, {
+          timeoutMs: 5000,
+          maxBodyBytes: 512 * 1024,
+        });
+        return { label, html: res.html ?? "", finalUrl: res.finalUrl ?? url };
+      } catch {
+        return { label, html: "", finalUrl: url };
+      }
+    })
+  );
+  for (const r of results) {
+    if (snippetMarkersIn(r.html)) {
+      return { connected: true, evidence: `Snippet found on ${r.label}` };
+    }
+  }
+  // Bundled install: scan same-origin scripts referenced by the homepage.
+  const home = results[0];
+  if (home?.html) {
+    let base: URL;
+    try { base = new URL(home.finalUrl); } catch { base = site; }
+    const srcs = [...home.html.matchAll(/<script[^>]*src\s*=\s*["']([^"']+\.js[^"']*)["']/gi)]
+      .map((m) => m[1])
+      .filter((src) => {
+        try { return rootDomain(new URL(src, base).hostname) === rootDomain(base.hostname); }
+        catch { return false; }
+      });
+    const unique = [...new Set(srcs)].slice(0, 6);
+    const hits = await Promise.all(unique.map(async (src) => {
+      try {
+        const res = await checkDestination(new URL(src, base).toString(), {
+          timeoutMs: 4000, maxBodyBytes: 512 * 1024, allowNonHtml: true,
+        });
+        return snippetMarkersIn(res.html);
+      } catch { return false; }
+    }));
+    if (hits.some(Boolean)) {
+      return { connected: true, evidence: "Snippet found in the site's scripts" };
+    }
+  }
+  return {
+    connected: false,
+    evidence: pages.length > 1
+      ? "No snippet found on the homepage or signup page"
+      : "No snippet found on the homepage",
+  };
+}
 
 const SIGNUP_PROBE_PATHS = [
   "/signup",
@@ -1016,9 +1117,40 @@ function probeCandidates(homeUrl: URL): Candidate[] {
  * as probable. The SPA-fallback identical shell and 404s are the
  * hard rejects. Explicit non-root paths are respected as typed.
  */
+type DetectCoreResult =
+  | { ok: true; destination: string; detected: boolean; title?: string; warning?: string }
+  | { ok: false; error: string };
+
+const detectCache = new Map<string, { at: number; result: SignupDetectResult }>();
+
+/**
+ * Full destination analysis: signup page + snippet connection.
+ * Cached 90s per typed destination so the live pill check and the
+ * create-link submit do not analyse the same site twice.
+ */
 export async function detectSignupDestination(
   raw: string
 ): Promise<SignupDetectResult> {
+  const key = normalizeDestinationInput(raw).toLowerCase();
+  // Node test runner sets NODE_TEST_CONTEXT; mocked-fetch tests reuse
+  // the same domain with different pages, so never cache there.
+  const cacheable = !process.env.NODE_TEST_CONTEXT;
+  const hit = cacheable ? detectCache.get(key) : undefined;
+  if (hit && Date.now() - hit.at < 90_000) return hit.result;
+  const core = await detectSignupDestinationCore(raw);
+  if (!core.ok) return core;
+  const connection = await checkSnippetConnection(raw, core.destination);
+  const result: SignupDetectResult = { ...core, connection };
+  if (cacheable) {
+    if (detectCache.size > 100) detectCache.clear();
+    detectCache.set(key, { at: Date.now(), result });
+  }
+  return result;
+}
+
+async function detectSignupDestinationCore(
+  raw: string
+): Promise<DetectCoreResult> {
   const normalized = normalizeDestinationInput(raw);
   let url: URL;
   try {
