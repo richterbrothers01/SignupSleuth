@@ -13,16 +13,6 @@ import {
   THEME_CHANGED_EVENT,
   type Theme,
 } from "@/components/theme-toggle";
-import { COMMAND_OPEN_EVENT } from "@/components/command/CommandPalette";
-
-/** Opens the command palette wherever it is mounted on this page. */
-export function openCommandPalette() {
-  try {
-    window.dispatchEvent(new CustomEvent(COMMAND_OPEN_EVENT));
-  } catch {
-    // Dispatch is best-effort.
-  }
-}
 
 const THEME_OPTIONS: { value: Theme; label: string }[] = [
   { value: "system", label: "System" },
@@ -32,8 +22,8 @@ const THEME_OPTIONS: { value: Theme; label: string }[] = [
 
 /**
  * Profile avatar + dropdown, Supabase-style. Used by the landing navbar
- * and the dashboard topbar. Menu: user email, All links, Command Menu
- * (F), Theme (System / Dark / Light), Sign out. There is no
+ * and the dashboard topbar. Menu: user email, All links, Theme
+ * (System / Dark / Light), Sign out. No command menu here. There is no
  * "Account Preferences" item on purpose.
  *
  * Only render when Clerk is configured: the hook below must always run
@@ -120,26 +110,12 @@ export default function ProfileDropdown() {
 
             <div className="p-1.5">
               <Link
-                href="/dashboard"
+                href="/dashboard#your-links"
                 onClick={() => setOpen(false)}
                 className={menuItem}
               >
                 All links
-                <span className="font-mono text-[10px] text-white/40">⌘ L</span>
               </Link>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  openCommandPalette();
-                }}
-                className={menuItem}
-              >
-                Command Menu
-                <kbd className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white/50">
-                  F
-                </kbd>
-              </button>
             </div>
 
             <div className="border-t border-white/10 p-1.5">

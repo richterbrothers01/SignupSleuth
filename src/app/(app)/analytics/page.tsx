@@ -17,6 +17,8 @@ import {
 } from "recharts";
 import type { LinkRecord, SignupRecord } from "@/lib/types";
 import LinkSelect from "@/components/dashboard/LinkSelect";
+import InsightsSections, { WeeklyReportPaper } from "@/components/dashboard/InsightsSections";
+import SignupsSection from "@/components/dashboard/SignupsSection";
 
 type Period = "7" | "30" | "all";
 
@@ -268,7 +270,7 @@ export default function AnalyticsPage() {
           Analytics
         </h1>
         <p className="mt-1 text-sm text-white/50">
-          Which post brought each signup, over time.
+          Which post brought each signup, which angles convert, and your week in plain words.
         </p>
       </div>
 
@@ -296,6 +298,8 @@ export default function AnalyticsPage() {
           </button>
         </div>
       ) : loading ? null : links.length === 0 ? (
+        <>
+        <div className="mb-4"><WeeklyReportPaper /></div>
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -313,6 +317,7 @@ export default function AnalyticsPage() {
             Create your first link
           </Link>
         </motion.div>
+        </>
       ) : (
         <>
           {/* Filters */}
@@ -356,6 +361,87 @@ export default function AnalyticsPage() {
               ))}
             </div>
           </motion.div>
+
+          {/* Weekly report beside the graph, first thing on the page */}
+          <div className="mb-4 grid items-stretch gap-4 xl:grid-cols-2">
+            <WeeklyReportPaper />
+              {/* Signups over time */}
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.25, delay: 0.2, ease: "easeOut" }}
+                className="h-full rounded-2xl border border-white/10 bg-white/[0.03] p-5 sm:p-6"
+              >
+                <h2 className="text-lg font-bold tracking-tight">
+                  Signups over time
+                </h2>
+                <p className="mt-0.5 font-mono text-[10px] font-bold tracking-widest text-white/40 uppercase">
+                  {selectedCode === "all"
+                    ? "All links"
+                    : (selectedLink?.name || selectedCode)}{" "}
+                  · {PERIODS.find((p) => p.value === period)?.label}
+                </p>
+                <div className="mt-4 h-[260px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart
+                      data={timeSeries}
+                      margin={{ top: 8, right: 8, bottom: 0, left: -8 }}
+                    >
+                      <defs>
+                        <linearGradient
+                          id="signupFill"
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2="1"
+                        >
+                          <stop
+                            offset="0%"
+                            stopColor={LIME}
+                            stopOpacity={0.35}
+                          />
+                          <stop
+                            offset="100%"
+                            stopColor={LIME}
+                            stopOpacity={0}
+                          />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid
+                        stroke={GRID_STROKE}
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="label"
+                        tick={{ fill: TICK_FILL, fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        tick={{ fill: TICK_FILL, fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                        width={32}
+                      />
+                      <Tooltip
+                        contentStyle={TOOLTIP_STYLE}
+                        labelStyle={{ color: "#fff" }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="signups"
+                        name="Signups"
+                        stroke={LIME}
+                        strokeWidth={2}
+                        fill="url(#signupFill)"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </motion.div>
+
+          </div>
 
           {/* Totals row */}
           <div className="mb-4 grid grid-cols-3 gap-3">
@@ -429,82 +515,6 @@ export default function AnalyticsPage() {
             </motion.div>
           ) : (
             <>
-              {/* Signups over time */}
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.25, delay: 0.2, ease: "easeOut" }}
-                className="mb-4 rounded-2xl border border-white/10 bg-white/[0.03] p-5 sm:p-6"
-              >
-                <h2 className="text-lg font-bold tracking-tight">
-                  Signups over time
-                </h2>
-                <p className="mt-0.5 font-mono text-[10px] font-bold tracking-widest text-white/40 uppercase">
-                  {selectedCode === "all"
-                    ? "All links"
-                    : (selectedLink?.name || selectedCode)}{" "}
-                  · {PERIODS.find((p) => p.value === period)?.label}
-                </p>
-                <div className="mt-4 h-[260px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart
-                      data={timeSeries}
-                      margin={{ top: 8, right: 8, bottom: 0, left: -8 }}
-                    >
-                      <defs>
-                        <linearGradient
-                          id="signupFill"
-                          x1="0"
-                          y1="0"
-                          x2="0"
-                          y2="1"
-                        >
-                          <stop
-                            offset="0%"
-                            stopColor={LIME}
-                            stopOpacity={0.35}
-                          />
-                          <stop
-                            offset="100%"
-                            stopColor={LIME}
-                            stopOpacity={0}
-                          />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid
-                        stroke={GRID_STROKE}
-                        vertical={false}
-                      />
-                      <XAxis
-                        dataKey="label"
-                        tick={{ fill: TICK_FILL, fontSize: 11 }}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        allowDecimals={false}
-                        tick={{ fill: TICK_FILL, fontSize: 11 }}
-                        axisLine={false}
-                        tickLine={false}
-                        width={32}
-                      />
-                      <Tooltip
-                        contentStyle={TOOLTIP_STYLE}
-                        labelStyle={{ color: "#fff" }}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="signups"
-                        name="Signups"
-                        stroke={LIME}
-                        strokeWidth={2}
-                        fill="url(#signupFill)"
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </motion.div>
-
               {/* Clicks vs signups */}
               <motion.div
                 initial={{ opacity: 0, y: 12 }}
@@ -586,6 +596,13 @@ export default function AnalyticsPage() {
               </motion.div>
             </>
           )}
+
+          <div className="mt-4">
+            <SignupsSection links={links} signups={signups} />
+          </div>
+          <div className="mt-4">
+            <InsightsSections />
+          </div>
         </>
       )}
     </>

@@ -5,7 +5,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { motion } from "framer-motion";
 import {
   Analytics01Icon,
-  ChartBarLineIcon,
   File01Icon,
   Folder01Icon,
   HeartAddIcon,
@@ -33,7 +32,6 @@ interface NavEntry {
 const MAIN_NAV: NavEntry[] = [
   { key: "home", label: "Home", href: "/dashboard", icon: Home01Icon },
   { key: "analytics", label: "Analytics", href: "/analytics", icon: Analytics01Icon },
-  { key: "insights", label: "Insights", href: "/insights", icon: ChartBarLineIcon },
   { key: "groups", label: "Link Groups", href: "/groups", icon: Folder01Icon },
   { key: "subscribe", label: "Subscribe", href: "/subscribe", icon: Rocket01Icon },
   { key: "donate", label: "Donate", href: "/donate", icon: HeartAddIcon },
@@ -303,7 +301,7 @@ export default function DashboardSidebar({
               onCloseMobile();
               openCommandPalette();
             }}
-            title="Search (F)"
+            title="Search"
             className={cn(
               "flex w-full items-center gap-3 rounded-xl py-2.5 text-sm font-semibold text-white/60 transition-all duration-300 ease-out hover:bg-white/5 hover:text-white active:scale-[0.98]",
               expanded ? "px-3" : "px-4"
@@ -311,14 +309,6 @@ export default function DashboardSidebar({
           >
             <Search01Icon className="h-5 w-5 shrink-0" />
             <span className={labelClass("text-left")}>Search</span>
-            <kbd
-              className={cn(
-                "shrink-0 overflow-hidden rounded-md border border-white/10 bg-white/5 font-mono text-[10px] font-bold whitespace-nowrap text-white/40 transition-all duration-300 ease-out",
-                expanded ? "max-w-[40px] px-1.5 py-0.5 opacity-100" : "max-w-0 border-0 px-0 py-0 opacity-0"
-              )}
-            >
-              F
-            </kbd>
           </button>
         </motion.div>
 

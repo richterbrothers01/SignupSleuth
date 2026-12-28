@@ -1,3 +1,7 @@
+// From Uiverse.io by LightAndy1 - https://uiverse.io/LightAndy1/tidy-pig-67
+// MIT License, Copyright (c) LightAndy1 (LightAndy)
+// Adapted: scoped ss-tidy-search classes in globals.css, green/grey
+// palette, opens the command palette on focus/click like the F key.
 "use client";
 
 import {
@@ -109,7 +113,7 @@ export default function CommandPalette({
         title: "All links",
         section: "Suggestions",
         icon: <Link2 size={16} />,
-        action: go("/dashboard"),
+        action: go("/dashboard#your-links"),
       },
       {
         id: "analytics",
@@ -117,6 +121,13 @@ export default function CommandPalette({
         section: "Suggestions",
         icon: <BarChart3 size={16} />,
         action: go("/analytics"),
+      },
+      {
+        id: "groups",
+        title: "Link Groups",
+        section: "Suggestions",
+        icon: <Link2 size={16} />,
+        action: go("/groups"),
       },
       {
         id: "home",
@@ -422,37 +433,32 @@ export default function CommandPalette({
       </AnimatePresence>
 
       {showTrigger ? (
-        <div className="relative z-50 h-10 w-full max-w-[280px] md:w-64">
+        <div className="relative z-50 h-[45px] w-full max-w-[420px]">
           <AnimatePresence mode="popLayout">
             {!isOpen ? (
-              <motion.button
+              <motion.div
                 key="trigger"
                 layoutId="command-palette"
-                onClick={() => setIsOpen(true)}
-                className="group absolute top-0 left-0 flex h-10 w-full items-center gap-3 overflow-hidden rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-white/60 shadow-sm transition-colors duration-200 hover:text-white"
                 transition={sharedTransition}
+                className="ss-tidy-search-group absolute top-0 left-0 w-full"
               >
-                <motion.div
-                  layoutId="search-icon"
-                  transition={sharedTransition}
-                >
-                  <Search size={16} className="opacity-40" />
-                </motion.div>
-                <motion.span
-                  layoutId="search-text"
-                  transition={sharedTransition}
-                  className="pr-8 text-sm font-medium"
-                >
-                  Find...
-                </motion.span>
-                <motion.kbd
-                  layoutId="search-shortcut"
-                  transition={sharedTransition}
-                  className="absolute right-2 rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[14px] font-bold text-white/50 group-hover:text-white"
-                >
-                  F
-                </motion.kbd>
-              </motion.button>
+                <svg viewBox="0 0 24 24" aria-hidden="true" className="ss-tidy-search-icon">
+                  <g>
+                    <path d="M21.53 20.47l-3.66-3.66C19.195 15.24 20 13.214 20 11c0-4.97-4.03-9-9-9s-9 4.03-9 9 4.03 9 9 9c2.215 0 4.24-.804 5.808-2.13l3.66 3.66c.147.146.34.22.53.22s.385-.073.53-.22c.295-.293.295-.767.002-1.06zM3.5 11c0-4.135 3.365-7.5 7.5-7.5s7.5 3.365 7.5 7.5-3.365 7.5-7.5 7.5-7.5-3.365-7.5-7.5z" />
+                  </g>
+                </svg>
+                <input
+                  id="query"
+                  className="ss-tidy-search-input"
+                  type="search"
+                  placeholder="Search..."
+                  name="searchbar"
+                  aria-label="Search commands"
+                  readOnly
+                  onFocus={() => setIsOpen(true)}
+                  onClick={() => setIsOpen(true)}
+                />
+              </motion.div>
             ) : (
               <motion.div
                 ref={panelRef}

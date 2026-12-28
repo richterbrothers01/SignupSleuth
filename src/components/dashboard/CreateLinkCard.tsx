@@ -351,7 +351,7 @@ export default function CreateLinkCard({
           />
         </div>
         <p className="-mt-1 text-xs text-white/40">
-          Tag the post and Insights ranks which angles and formats
+          Tag the post and Analytics ranks which angles and formats
           actually convert — not just which post.
         </p>
 

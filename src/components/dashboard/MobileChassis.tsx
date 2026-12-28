@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * Mobile chassis (29 Dec 2026, user spec): bottom tab bar
- * Feed / Create / Insights, bottom sheets, push screens.
+ * Mobile chassis (29 Dec 2026, user spec): whitish grey-green
+ * bottom bar Feed / Analytics / Links / + / Groups / Subscribe /
+ * Donate with a physics pill, bottom sheets, push screens.
  * Desktop is untouched — everything here is md:hidden.
  * Animations are transform/opacity only with springs, so no jank;
  * the shell still owns the single skeleton.
@@ -11,7 +12,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Add01Icon, ChartBarLineIcon, Home01Icon } from "hugeicons-react";
+import { Add01Icon, Analytics01Icon, Folder01Icon, HeartAddIcon, Home01Icon, Link01Icon, Rocket01Icon } from "hugeicons-react";
 import { cn } from "@/lib/utils";
 import {
   ANGLE_PRESETS,
@@ -246,74 +247,78 @@ function CreateSheetForm({ onDone }: { onDone: () => void }) {
 export default function MobileTabBar({
   onNavigate,
 }: {
-  onNavigate?: (page: "home" | "insights") => void;
+  onNavigate?: (page: "home" | "analytics" | "groups" | "subscribe" | "donate") => void;
 }) {
   const pathname = usePathname() ?? "";
   const [createOpen, setCreateOpen] = useState(false);
-  const feedActive = pathname === "/dashboard";
-  const insightsActive = pathname === "/insights";
+  const [hash, setHash] = useState("");
+  useEffect(() => {
+    const sync = () => setHash(window.location.hash);
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, [pathname]);
 
-  const tabClass = (active: boolean) =>
-    cn(
-      "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-bold transition-colors duration-200",
-      active ? "text-primary" : "text-white/55"
+  const tabs = [
+    { key: "feed", label: "Feed", href: "/dashboard", icon: Home01Icon, page: "home" as const, active: pathname === "/dashboard" && hash !== "#your-links" },
+    { key: "analytics", label: "Analytics", href: "/analytics", icon: Analytics01Icon, page: "analytics" as const, active: pathname === "/analytics" },
+    { key: "links", label: "Links", href: "/dashboard#your-links", icon: Link01Icon, page: "home" as const, active: pathname === "/dashboard" && hash === "#your-links" },
+    { key: "groups", label: "Groups", href: "/groups", icon: Folder01Icon, page: "groups" as const, active: pathname === "/groups" },
+    { key: "subscribe", label: "Subscribe", href: "/subscribe", icon: Rocket01Icon, page: "subscribe" as const, active: pathname === "/subscribe" },
+    { key: "donate", label: "Donate", href: "/donate", icon: HeartAddIcon, page: "donate" as const, active: pathname === "/donate" },
+  ];
+  const renderTab = (tab: (typeof tabs)[number]) => {
+    const Icon = tab.icon;
+    return (
+      <Link
+        key={tab.key}
+        href={tab.href}
+        prefetch
+        aria-current={tab.active ? "page" : undefined}
+        aria-label={tab.key === "links" ? "Your links" : tab.key === "groups" ? "Link Groups" : tab.label}
+        onClick={() => { if (!tab.active) onNavigate?.(tab.page); }}
+        className={cn(
+          "relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 text-[9px] font-bold transition-colors duration-200",
+          tab.active ? "text-[#1c2b12]" : "text-[#43543a]/70"
+        )}
+      >
+        {tab.active && (
+          <motion.span
+            layoutId="mobile-tab-pill"
+            transition={{ type: "spring", stiffness: 420, damping: 30, mass: 0.9 }}
+            className="absolute inset-x-0.5 top-1.5 bottom-1.5 rounded-full bg-white/85 shadow-[0_6px_18px_rgba(74,124,32,0.25),inset_0_1px_0_rgba(255,255,255,0.9)]"
+          />
+        )}
+        <Icon className="relative h-[22px] w-[22px] shrink-0" />
+        <span className="relative max-w-full truncate">{tab.label}</span>
+      </Link>
     );
+  };
 
   return (
     <>
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-[60] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-[60] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden"
       >
-        <div className="mx-auto flex max-w-md items-stretch rounded-full border border-white/12 bg-[#141414]/90 px-2 shadow-[0_18px_44px_rgba(0,0,0,0.55)] backdrop-blur-xl">
-          <Link
-            href="/dashboard"
-            prefetch
-            aria-current={feedActive ? "page" : undefined}
-            onClick={() => !feedActive && onNavigate?.("home")}
-            className={tabClass(feedActive)}
-          >
-            {feedActive && (
-              <motion.span
-                layoutId="mobile-tab-pill"
-                transition={SHEET_SPRING}
-                className="absolute inset-x-2 top-1.5 bottom-1.5 rounded-full bg-primary/15"
-              />
-            )}
-            <Home01Icon className="relative h-6 w-6" />
-            <span className="relative">Feed</span>
-          </Link>
-
-          <div className="flex flex-1 items-center justify-center">
+        <div
+          className="mx-auto flex max-w-xl items-stretch rounded-full border border-white/70 px-1.5 shadow-[0_18px_44px_rgba(46,74,28,0.35),inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-xl"
+          style={{ background: "linear-gradient(135deg, rgba(248,251,241,0.94) 0%, rgba(233,240,221,0.92) 48%, rgba(207,224,184,0.94) 100%)" }}
+        >
+          {tabs.slice(0, 3).map(renderTab)}
+          <div className="flex w-14 shrink-0 items-center justify-center">
             <motion.button
               type="button"
               aria-label="Create a link"
               whileTap={{ scale: 0.9 }}
               transition={SHEET_SPRING}
               onClick={() => setCreateOpen(true)}
-              className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-[#101010] shadow-[0_10px_28px_rgba(163,255,18,0.4)]"
+              className="-mt-5 flex h-12 w-12 items-center justify-center rounded-full bg-primary text-[#101010] shadow-[0_12px_28px_rgba(101,163,13,0.5),inset_0_1px_0_rgba(255,255,255,0.6)] ring-4 ring-[#eef4e3]"
             >
               <Add01Icon className="h-7 w-7" />
             </motion.button>
           </div>
-
-          <Link
-            href="/insights"
-            prefetch
-            aria-current={insightsActive ? "page" : undefined}
-            onClick={() => !insightsActive && onNavigate?.("insights")}
-            className={tabClass(insightsActive)}
-          >
-            {insightsActive && (
-              <motion.span
-                layoutId="mobile-tab-pill"
-                transition={SHEET_SPRING}
-                className="absolute inset-x-2 top-1.5 bottom-1.5 rounded-full bg-primary/15"
-              />
-            )}
-            <ChartBarLineIcon className="relative h-6 w-6" />
-            <span className="relative">Insights</span>
-          </Link>
+          {tabs.slice(3).map(renderTab)}
         </div>
       </nav>
 

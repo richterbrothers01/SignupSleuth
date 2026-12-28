@@ -82,7 +82,8 @@ export default function MobileHero({
       className="relative mb-4 overflow-hidden rounded-[28px] border border-primary/25 md:hidden"
       style={{
         background:
-          "radial-gradient(120% 140% at 85% -10%, rgba(163,255,18,0.5) 0%, rgba(74,160,20,0.28) 34%, rgba(16,32,10,0.92) 68%, #0c120a 100%)",
+          "linear-gradient(155deg, rgba(163,255,18,0.30) 0%, rgba(74,160,20,0.18) 42%, rgba(12,18,10,0.72) 100%)",
+        backdropFilter: "blur(12px)",
       }}
       aria-label={label}
     >
