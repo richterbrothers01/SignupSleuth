@@ -9,6 +9,7 @@ import LinksTable from "@/components/dashboard/LinksTable";
 import ConnectSiteCard from "@/components/dashboard/ConnectSiteCard";
 import SignupsSection from "@/components/dashboard/SignupsSection";
 import DashboardUserChip from "@/components/dashboard/DashboardUserChip";
+import MobileHero from "@/components/dashboard/MobileHero";
 import { usePageReady } from "@/components/dashboard/page-ready";
 import { isClerkConfigured } from "@/lib/clerk";
 import { FREE_LINK_LIMIT, type LinkRecord, type SignupRecord } from "@/lib/types";
@@ -123,7 +124,7 @@ export default function DashboardPage() {
 
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+          <h1 className="text-2xl font-bold tracking-tight max-md:sr-only sm:text-3xl">
             Which post brought each signup
           </h1>
           <p className="mt-1 text-sm text-white/50">
@@ -133,8 +134,31 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {!loading && (
+        <MobileHero
+          label="Signups traced"
+          value={signups.length}
+          caption={
+            topPost
+              ? `Top post: ${topPost.name} · ${topPost.count} signups`
+              : "Share a link and watch signups land here"
+          }
+          stats={[
+            { label: "Clicks", value: String(totalClicks) },
+            { label: "Links", value: `${links.length}/${FREE_LINK_LIMIT}` },
+            {
+              label: "Conversion",
+              value:
+                totalClicks > 0
+                  ? `${((signups.length / totalClicks) * 100).toFixed(1)}%`
+                  : "—",
+            },
+          ]}
+        />
+      )}
+
       <div
-        className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4"
+        className="mb-4 hidden grid-cols-2 gap-3 md:grid lg:grid-cols-4"
         aria-busy={loading}
       >
         {loading && <span className="sr-only">Loading your stats…</span>}

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { usePageReady } from "@/components/dashboard/page-ready";
 import CopyButton from "@/components/dashboard/CopyButton";
+import MobileHero from "@/components/dashboard/MobileHero";
 import type { LinkRecord, SignupRecord } from "@/lib/types";
 import {
   activationRanking,
@@ -348,6 +349,27 @@ export default function InsightsPage() {
           </motion.p>
         )}
       </AnimatePresence>
+
+      <MobileHero
+        label="Signups this week"
+        value={data.report.signups}
+        caption={
+          derived.unknownShare === null
+            ? "Every signup traced to its post"
+            : `${Math.round(derived.unknownShare * 100)}% unknown source · median lag ${formatLag(derived.lag.medianMs)}`
+        }
+        stats={[
+          { label: "Activated", value: String(data.activations.length) },
+          {
+            label: "Unknown",
+            value:
+              derived.unknownShare === null
+                ? "—"
+                : `${Math.round(derived.unknownShare * 100)}%`,
+          },
+          { label: "Median lag", value: formatLag(derived.lag.medianMs) },
+        ]}
+      />
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {stats.map((stat, i) => (

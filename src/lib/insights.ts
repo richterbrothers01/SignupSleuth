@@ -314,10 +314,13 @@ export function weeklyReport(
   const prevFrom = new Date(now.getTime() - 14 * 86_400_000);
   const inWindow = (iso: string, a: Date, b: Date) => {
     const t = new Date(iso).getTime();
-    return t >= a.getTime() && t < b.getTime();
+    // Inclusive end: a signup in the same millisecond as "now" counts.
+    return t >= a.getTime() && t <= b.getTime();
   };
   const week = signups.filter((s) => inWindow(s.created_at, from, to));
-  const prev = signups.filter((s) => inWindow(s.created_at, prevFrom, from));
+  const prev = signups.filter((s) =>
+    inWindow(s.created_at, prevFrom, new Date(from.getTime() - 1))
+  );
   const known = week.filter((s) => s.link_code);
   const unknown = week.length - known.length;
   const weekEvents = events.filter((e) => inWindow(e.created_at, from, to));

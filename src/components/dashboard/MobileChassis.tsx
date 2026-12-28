@@ -255,7 +255,7 @@ export default function MobileTabBar({
 
   const tabClass = (active: boolean) =>
     cn(
-      "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors duration-200",
+      "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-bold transition-colors duration-200",
       active ? "text-primary" : "text-white/55"
     );
 
@@ -263,9 +263,9 @@ export default function MobileTabBar({
     <>
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-[60] border-t border-white/10 bg-[#101010]/88 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+        className="fixed inset-x-0 bottom-0 z-[60] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden"
       >
-        <div className="mx-auto flex max-w-md items-stretch px-2">
+        <div className="mx-auto flex max-w-md items-stretch rounded-full border border-white/12 bg-[#141414]/90 px-2 shadow-[0_18px_44px_rgba(0,0,0,0.55)] backdrop-blur-xl">
           <Link
             href="/dashboard"
             prefetch
@@ -277,7 +277,7 @@ export default function MobileTabBar({
               <motion.span
                 layoutId="mobile-tab-pill"
                 transition={SHEET_SPRING}
-                className="absolute inset-x-3 top-1.5 bottom-1.5 rounded-2xl bg-primary/12"
+                className="absolute inset-x-2 top-1.5 bottom-1.5 rounded-full bg-primary/15"
               />
             )}
             <Home01Icon className="relative h-6 w-6" />
@@ -291,7 +291,7 @@ export default function MobileTabBar({
               whileTap={{ scale: 0.9 }}
               transition={SHEET_SPRING}
               onClick={() => setCreateOpen(true)}
-              className="flex h-13 w-13 -translate-y-2.5 items-center justify-center rounded-full bg-primary text-[#101010] shadow-[0_10px_28px_rgba(163,255,18,0.35)]"
+              className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-[#101010] shadow-[0_10px_28px_rgba(163,255,18,0.4)]"
             >
               <Add01Icon className="h-7 w-7" />
             </motion.button>
@@ -308,7 +308,7 @@ export default function MobileTabBar({
               <motion.span
                 layoutId="mobile-tab-pill"
                 transition={SHEET_SPRING}
-                className="absolute inset-x-3 top-1.5 bottom-1.5 rounded-2xl bg-primary/12"
+                className="absolute inset-x-2 top-1.5 bottom-1.5 rounded-full bg-primary/15"
               />
             )}
             <ChartBarLineIcon className="relative h-6 w-6" />
