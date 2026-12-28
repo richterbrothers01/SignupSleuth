@@ -113,7 +113,7 @@ export default function LinksTable({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25, ease: "easeOut", delay: 0.05 }}
       aria-label="Your links"
-      className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-sm sm:p-6"
+      className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur-sm sm:p-6"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -135,7 +135,7 @@ export default function LinksTable({
             className="w-full rounded-lg border border-white/10 bg-white/5 px-4 py-2.5 text-sm text-white placeholder:text-white/30 focus:border-primary/60 focus:outline-none"
           />
         </label>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by channel">
+        <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Filter by channel">
           {(["All", ...CHANNELS] as const).map((c) => (
             <button
               key={c}
@@ -143,7 +143,7 @@ export default function LinksTable({
               onClick={() => setChannelFilter(c)}
               aria-pressed={channelFilter === c}
               className={cn(
-                "rounded-full border px-3 py-1.5 font-mono text-[11px] font-bold transition-all duration-200 active:scale-[0.97]",
+                "shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 font-mono text-[11px] font-bold transition-all duration-200 active:scale-[0.97]",
                 channelFilter === c
                   ? "border-primary bg-primary text-[#101010]"
                   : "border-white/10 bg-white/5 text-white/60 hover:border-white/25 hover:text-white"
@@ -178,11 +178,11 @@ export default function LinksTable({
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.25, delay: Math.min(i * 0.05, 0.25), ease: "easeOut" }}
-                className="rounded-xl border border-white/10 bg-black/30 p-4"
+                className="overflow-hidden rounded-xl border border-white/10 bg-black/30 p-3.5 sm:p-4"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <p className="truncate text-sm font-bold">
+                <div className="flex flex-nowrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+                    <p className="min-w-0 truncate whitespace-nowrap text-sm font-bold">
                       {link.name || "Untitled link"}
                     </p>
                     <span
@@ -194,17 +194,17 @@ export default function LinksTable({
                       {link.channel}
                     </span>
                     {link.angle && (
-                      <span className="shrink-0 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-bold text-primary">
+                      <span className="hidden shrink-0 whitespace-nowrap rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-bold text-primary sm:inline-block">
                         {link.angle}
                       </span>
                     )}
                     {link.format && (
-                      <span className="shrink-0 rounded-full border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[10px] font-bold text-white/70">
+                      <span className="hidden shrink-0 whitespace-nowrap rounded-full border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[10px] font-bold text-white/70 sm:inline-block">
                         {link.format}
                       </span>
                     )}
                   </div>
-                  <div className="flex shrink-0 gap-4 font-mono text-xs">
+                  <div className="flex shrink-0 gap-3 whitespace-nowrap font-mono text-[11px] sm:gap-4 sm:text-xs">
                     <span className="text-white/60">
                       <span className="font-bold text-white">{link.clicks}</span> clicks
                     </span>
@@ -213,8 +213,8 @@ export default function LinksTable({
                     </span>
                   </div>
                 </div>
-                <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 flex-1 break-all font-mono text-xs text-primary">
+                <div className="mt-2.5 flex flex-nowrap items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate whitespace-nowrap font-mono text-xs text-primary" title={shortUrl}>
                     {shortUrl}
                   </span>
                   <CopyButton text={shortUrl} label="Copy link" />
@@ -246,7 +246,7 @@ export default function LinksTable({
                     </button>
                   )}
                 </div>
-                <p className="mt-1.5 truncate text-xs text-white/40" title={link.destination}>
+                <p className="mt-1.5 truncate whitespace-nowrap text-xs text-white/40" title={link.destination}>
                   Goes to: {link.destination}
                 </p>
               </motion.li>

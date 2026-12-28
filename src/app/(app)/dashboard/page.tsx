@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import OnboardingCard from "@/components/dashboard/OnboardingCard";
@@ -19,6 +20,13 @@ export default function DashboardPage() {
   const [demo, setDemo] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [linksView, setLinksView] = useState(false);
+  useEffect(() => {
+    const sync = () => setLinksView(window.location.hash === "#your-links");
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -121,19 +129,19 @@ export default function DashboardPage() {
         </p>
       )}
 
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+      <div className={cn("mb-6 flex flex-wrap items-start justify-between gap-3", linksView && "max-md:hidden")}>
         <div>
           <h1 className="text-2xl font-bold tracking-tight max-md:sr-only sm:text-3xl">
             Which post brought each signup
           </h1>
-          <p className="mt-1 text-sm text-white/50">
+          <p className="mt-1 text-sm text-white/50 max-md:hidden">
             One link per post. A plain list of signups, grouped by post.
           </p>
           {isClerkConfigured && <DashboardUserChip />}
         </div>
       </div>
 
-      {!loading && (
+      {!loading && !linksView && (
         <MobileHero
           label="Signups traced"
           value={signups.length}
@@ -184,18 +192,18 @@ export default function DashboardPage() {
       </div>
 
       <div className="space-y-4">
-        <OnboardingCard progress={progress} />
+        <div className="hidden md:block"><OnboardingCard progress={progress} /></div>
         {/* Phone creates from the + in the bottom bar; the card is desktop-only. */}
         <div className="hidden md:block">
           <CreateLinkCard linksUsed={links.length} onCreated={handleCreated} />
         </div>
-        <div id="your-links" className="scroll-mt-24">
+        <div id="your-links" className={cn("scroll-mt-24", !linksView && "max-md:hidden")}>
           <LinksTable links={links} signups={signups} onDeleted={refresh} />
         </div>
-        <ConnectSiteCard />
+        <div className={cn(linksView && "max-md:hidden")}><ConnectSiteCard /></div>
       </div>
 
-      <footer className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5 pb-2">
+      <footer className="mt-8 flex flex-wrap max-md:hidden items-center justify-between gap-3 border-t border-white/10 pt-5 pb-2">
         <nav className="flex gap-4 text-xs">
           <Link href="/terms" className="text-white/50 hover:text-primary">
             Terms

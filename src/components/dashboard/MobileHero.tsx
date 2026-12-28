@@ -87,22 +87,13 @@ export default function MobileHero({
       }}
       aria-label={label}
     >
-      {/* soft rings, sunk into the gradient */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full border border-primary/25"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-8 -top-12 h-40 w-40 rounded-full border border-primary/20"
-      />
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/55 to-transparent"
       />
 
       <div className="relative px-5 pt-5">
-        <RevealLine className="font-mono text-[10px] font-bold tracking-[0.22em] text-primary/90 uppercase">
+        <RevealLine className="text-[15px] font-normal tracking-wide text-primary/95 italic [font-family:Georgia,'Times_New_Roman',serif]">
           {label}
         </RevealLine>
 
@@ -121,7 +112,7 @@ export default function MobileHero({
             initial={{ y: "38%" }}
             animate={{ y: "7%" }}
             transition={{ duration: 0.8, delay: 0.1, ease: EASE }}
-            className="font-mono text-[92px] font-bold tracking-tighter text-white will-change-transform"
+            className="text-[92px] font-extralight tracking-[-0.04em] text-white will-change-transform [font-family:Georgia,'Times_New_Roman',serif]"
           >
             <RollingNumber value={value} />
           </motion.div>

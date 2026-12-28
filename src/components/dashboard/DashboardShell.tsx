@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft01Icon, Menu01Icon } from "hugeicons-react";
+import Link from "next/link";
+import { Settings01Icon } from "hugeicons-react";
 import { cn } from "@/lib/utils";
 import { isClerkConfigured } from "@/lib/clerk";
 import ThemeToggle from "@/components/theme-toggle";
@@ -262,24 +263,21 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
       >
         <header className="sticky top-0 z-40 max-md:bg-transparent max-md:backdrop-blur-xl border-b border-white/10 bg-[#101010]/85 backdrop-blur-md">
           <div className="flex items-center gap-2 px-4 py-3 sm:px-6">
-            {pathname !== "/dashboard" ? (
-              <button
-                type="button"
-                onClick={() => router.back()}
-                aria-label="Back"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-white/80 transition-all duration-200 active:scale-[0.94] md:hidden"
-              >
-                <ArrowLeft01Icon className="h-5 w-5" />
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              aria-label="Open menu"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-transparent text-white/70 transition-colors duration-200 hover:bg-white/5 hover:text-white active:scale-[0.96] md:hidden"
+            <Link
+              href="/settings"
+              prefetch
+              aria-label="Settings"
+              aria-current={pathname === "/settings" ? "page" : undefined}
+              onClick={() => onNavigate("settings")}
+              className={cn(
+                "flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-all duration-200 active:scale-[0.94] md:hidden",
+                pathname === "/settings"
+                  ? "border-primary/60 bg-primary/15 text-primary"
+                  : "border-white/10 bg-transparent text-white/70 hover:bg-white/5 hover:text-white"
+              )}
             >
-              <Menu01Icon className="h-5 w-5" />
-            </button>
+              <Settings01Icon className="h-5 w-5" />
+            </Link>
 
             <div className="min-w-0 flex-1">
               <CommandPalette />

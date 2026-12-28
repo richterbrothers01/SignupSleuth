@@ -8,7 +8,7 @@
  * Animations are transform/opacity only with springs, so no jank;
  * the shell still owns the single skeleton.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
@@ -252,6 +252,12 @@ export default function MobileTabBar({
   const pathname = usePathname() ?? "";
   const [createOpen, setCreateOpen] = useState(false);
   const [hash, setHash] = useState("");
+  // Optimistic highlight: pill starts moving on tap, before route lands.
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const slotRefs = useRef<(HTMLElement | null)[]>([]);
+  const [pill, setPill] = useState<{ x: number; width: number } | null>(null);
+
   useEffect(() => {
     const sync = () => setHash(window.location.hash);
     sync();
@@ -267,28 +273,56 @@ export default function MobileTabBar({
     { key: "subscribe", label: "Subscribe", href: "/subscribe", icon: Rocket01Icon, page: "subscribe" as const, active: pathname === "/subscribe" },
     { key: "donate", label: "Donate", href: "/donate", icon: HeartAddIcon, page: "donate" as const, active: pathname === "/donate" },
   ];
+  // Slots in bar order; "+" is slot 3 so the pill travels THROUGH it
+  // at the same fixed height/layer, never above or below it.
+  const slotKeys = ["feed", "analytics", "links", "create", "groups", "subscribe", "donate"];
+  const routeKey = tabs.find((t) => t.active)?.key ?? null;
+  const activeKey = pendingKey ?? routeKey;
+  const activeSlot = activeKey ? slotKeys.indexOf(activeKey) : -1;
+
+  useEffect(() => {
+    if (pendingKey && pendingKey === routeKey) setPendingKey(null);
+  }, [pendingKey, routeKey]);
+
+  useLayoutEffect(() => {
+    const measure = () => {
+      const bar = barRef.current;
+      const slot = activeSlot >= 0 ? slotRefs.current[activeSlot] : null;
+      if (!bar || !slot) { setPill(null); return; }
+      const b = bar.getBoundingClientRect();
+      const r = slot.getBoundingClientRect();
+      setPill({ x: r.left - b.left, width: r.width });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [activeSlot, pathname, hash]);
+
   const renderTab = (tab: (typeof tabs)[number]) => {
     const Icon = tab.icon;
+    const slot = slotKeys.indexOf(tab.key);
+    const highlighted = activeKey === tab.key;
     return (
       <Link
         key={tab.key}
+        ref={(el) => { slotRefs.current[slot] = el; }}
         href={tab.href}
         prefetch
         aria-current={tab.active ? "page" : undefined}
         aria-label={tab.key === "links" ? "Your links" : tab.key === "groups" ? "Link Groups" : tab.label}
-        onClick={() => { if (!tab.active) onNavigate?.(tab.page); }}
+        onClick={() => {
+          setPendingKey(tab.key);
+          if (tab.key === "feed" && hash === "#your-links") {
+            window.history.pushState(null, "", "/dashboard");
+            window.dispatchEvent(new HashChangeEvent("hashchange"));
+          }
+          if (!tab.active) onNavigate?.(tab.page);
+        }}
         className={cn(
-          "relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 text-[9px] font-bold transition-colors duration-200",
-          tab.active ? "text-[#1c2b12]" : "text-[#43543a]/70"
+          "relative z-10 flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 text-[9px] font-bold transition-colors duration-200",
+          highlighted ? "text-[#1c2b12]" : "text-[#43543a]/70"
         )}
       >
-        {tab.active && (
-          <motion.span
-            layoutId="mobile-tab-pill"
-            transition={{ type: "spring", stiffness: 420, damping: 30, mass: 0.9 }}
-            className="absolute inset-x-0.5 top-1.5 bottom-1.5 rounded-full bg-white/85 shadow-[0_6px_18px_rgba(74,124,32,0.25),inset_0_1px_0_rgba(255,255,255,0.9)]"
-          />
-        )}
         <Icon className="relative h-[22px] w-[22px] shrink-0" />
         <span className="relative max-w-full truncate">{tab.label}</span>
       </Link>
@@ -302,18 +336,34 @@ export default function MobileTabBar({
         className="fixed inset-x-0 bottom-0 z-[60] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden"
       >
         <div
-          className="mx-auto flex max-w-xl items-stretch rounded-full border border-white/70 px-1.5 shadow-[0_18px_44px_rgba(46,74,28,0.35),inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-xl"
+          ref={barRef}
+          className="relative mx-auto flex max-w-xl items-stretch rounded-full border border-white/70 px-1.5 shadow-[0_18px_44px_rgba(46,74,28,0.35),inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-xl"
           style={{ background: "linear-gradient(135deg, rgba(248,251,241,0.94) 0%, rgba(233,240,221,0.92) 48%, rgba(207,224,184,0.94) 100%)" }}
         >
+          {/* One gravity pill, fixed inside the long bar (top/bottom
+              never change), behind every icon incl. "+" (z-0 vs z-10),
+              so it passes through the + slot on the same layer. */}
+          {pill && (
+            <motion.span
+              aria-hidden="true"
+              initial={false}
+              animate={{ x: pill.x, width: pill.width }}
+              transition={{ type: "spring", stiffness: 320, damping: 26, mass: 1.1 }}
+              className="absolute top-1.5 bottom-1.5 left-0 z-0 rounded-full bg-white/85 shadow-[0_6px_18px_rgba(74,124,32,0.25),inset_0_1px_0_rgba(255,255,255,0.9)] will-change-transform"
+            />
+          )}
           {tabs.slice(0, 3).map(renderTab)}
-          <div className="flex w-14 shrink-0 items-center justify-center">
+          <div
+            ref={(el) => { slotRefs.current[3] = el; }}
+            className="relative z-10 flex w-14 shrink-0 items-center justify-center"
+          >
             <motion.button
               type="button"
               aria-label="Create a link"
               whileTap={{ scale: 0.9 }}
               transition={SHEET_SPRING}
               onClick={() => setCreateOpen(true)}
-              className="-mt-5 flex h-12 w-12 items-center justify-center rounded-full bg-primary text-[#101010] shadow-[0_12px_28px_rgba(101,163,13,0.5),inset_0_1px_0_rgba(255,255,255,0.6)] ring-4 ring-[#eef4e3]"
+              className="flex h-11 w-11 items-center justify-center rounded-full bg-primary text-[#101010] shadow-[0_8px_20px_rgba(101,163,13,0.45),inset_0_1px_0_rgba(255,255,255,0.6)]"
             >
               <Add01Icon className="h-7 w-7" />
             </motion.button>
