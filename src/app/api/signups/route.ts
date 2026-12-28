@@ -111,11 +111,29 @@ export async function POST(request: NextRequest) {
   // Whitelist: only these three fields are ever read. Anything else in
   // the body (role, plan, admin, __proto__, …) is ignored — never merged
   // into an object, so no mass-assignment or prototype pollution.
-  const { code, source, attemptId } = body as {
+  const { code, source, attemptId, lagMs, selfReport, siteHost } = body as {
     code?: unknown;
     source?: unknown;
     attemptId?: unknown;
+    lagMs?: unknown;
+    selfReport?: unknown;
+    siteHost?: unknown;
   };
+  // Insights extras, each bounded/whitelisted: lag 0..90 days,
+  // self-report short plain text, site host a bare hostname only.
+  const lagValue =
+    typeof lagMs === "number" && Number.isFinite(lagMs) && lagMs >= 0 && lagMs <= 90 * 86_400_000
+      ? Math.round(lagMs)
+      : null;
+  const selfReportValue =
+    typeof selfReport === "string" && selfReport.trim().length > 0 && selfReport.trim().length <= 60
+      ? selfReport.trim()
+      : null;
+  const siteHostValue =
+    typeof siteHost === "string" &&
+    /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(siteHost.trim())
+      ? siteHost.trim().toLowerCase()
+      : null;
 
   const sourceValue: SignupSource = source === "field" ? "field" : "link";
   // The snippet's per-attempt id: optional, unguessable, only ever used
@@ -156,7 +174,11 @@ export async function POST(request: NextRequest) {
     }
 
     const store = getStore();
-    const signup = await store.recordSignup(linkCode, sourceValue, attemptValue);
+    const signup = await store.recordSignup(linkCode, sourceValue, attemptValue, {
+      lagMs: lagValue,
+      selfReport: selfReportValue,
+      siteHost: siteHostValue,
+    });
     return cors(NextResponse.json({ signup }, { status: 201 }));
   } catch (err) {
     return cors(

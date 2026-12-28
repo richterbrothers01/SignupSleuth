@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
-import { CHANNELS, FREE_LINK_LIMIT, type Channel, type LinkRecord } from "@/lib/types";
+import { ANGLE_PRESETS, CHANNELS, FORMAT_PRESETS, FREE_LINK_LIMIT, type Channel, type LinkRecord } from "@/lib/types";
 import CopyButton from "./CopyButton";
 import ChannelLogo from "./ChannelLogo";
 
@@ -87,6 +87,8 @@ export default function CreateLinkCard({
   const [destination, setDestination] = useState(defaultDestination ?? "");
   const [name, setName] = useState("");
   const [channel, setChannel] = useState<Channel>("Instagram");
+  const [angle, setAngle] = useState("");
+  const [format, setFormat] = useState("");
   const [hoverChannel, setHoverChannel] = useState<Channel | null>(null);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<CreatedLink | null>(null);
@@ -159,6 +161,8 @@ export default function CreateLinkCard({
           destination: destination.trim(),
           name: name.trim() || undefined,
           channel,
+          angle: angle.trim() || undefined,
+          format: format.trim() || undefined,
           ...(groupId ? { groupId } : {}),
         }),
       });
@@ -188,6 +192,8 @@ export default function CreateLinkCard({
       onCreated(data.link as LinkRecord, data.url as string);
       setDestination("");
       setName("");
+      setAngle("");
+      setFormat("");
     } catch {
       setError("Could not reach the server. Check your connection and try again.");
     } finally {
@@ -328,6 +334,27 @@ export default function CreateLinkCard({
           </div>
         </div>
 
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <TagPicker
+            label="Angle (what hook?)"
+            presets={ANGLE_PRESETS}
+            value={angle}
+            onChange={setAngle}
+            placeholder="e.g. Pain point"
+          />
+          <TagPicker
+            label="Format (what shape?)"
+            presets={FORMAT_PRESETS}
+            value={format}
+            onChange={setFormat}
+            placeholder="e.g. Reel"
+          />
+        </div>
+        <p className="-mt-1 text-xs text-white/40">
+          Tag the post and Insights ranks which angles and formats
+          actually convert — not just which post.
+        </p>
+
         {error && (
           <p className="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs leading-relaxed text-red-300">
             {error}
@@ -414,5 +441,59 @@ export default function CreateLinkCard({
         )}
       </form>
     </motion.section>
+  );
+}
+
+
+function TagPicker({
+  label,
+  presets,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  presets: readonly string[];
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="font-mono text-[10px] font-bold tracking-widest text-white/40 uppercase">
+        {label}
+      </span>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label={label}>
+        {presets.map((preset) => {
+          const selected = value === preset;
+          return (
+            <motion.button
+              key={preset}
+              type="button"
+              onClick={() => onChange(selected ? "" : preset)}
+              aria-pressed={selected}
+              whileTap={{ scale: 0.94 }}
+              transition={{ type: "spring", stiffness: 420, damping: 22 }}
+              className={cn(
+                "rounded-full border px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors duration-150",
+                selected
+                  ? "border-primary bg-primary text-[#101010]"
+                  : "border-white/12 bg-white/[0.04] text-white/70 hover:border-white/25 hover:text-white"
+              )}
+            >
+              {preset}
+            </motion.button>
+          );
+        })}
+      </div>
+      <input
+        type="text"
+        value={presets.includes(value) ? "" : value}
+        onChange={(e) => onChange(e.target.value.slice(0, 40))}
+        placeholder={placeholder}
+        maxLength={40}
+        className="w-full rounded-lg border border-white/10 bg-white/5 px-4 py-2.5 text-sm text-white placeholder:text-white/30 focus:border-primary/60 focus:outline-none"
+      />
+    </div>
   );
 }

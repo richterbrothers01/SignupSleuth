@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { motion } from "framer-motion";
 import {
   Analytics01Icon,
+  ChartBarLineIcon,
   File01Icon,
   Folder01Icon,
   HeartAddIcon,
@@ -32,6 +33,7 @@ interface NavEntry {
 const MAIN_NAV: NavEntry[] = [
   { key: "home", label: "Home", href: "/dashboard", icon: Home01Icon },
   { key: "analytics", label: "Analytics", href: "/analytics", icon: Analytics01Icon },
+  { key: "insights", label: "Insights", href: "/insights", icon: ChartBarLineIcon },
   { key: "groups", label: "Link Groups", href: "/groups", icon: Folder01Icon },
   { key: "subscribe", label: "Subscribe", href: "/subscribe", icon: Rocket01Icon },
   { key: "donate", label: "Donate", href: "/donate", icon: HeartAddIcon },

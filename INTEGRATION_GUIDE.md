@@ -236,3 +236,28 @@ SignupSleuth.reportSignup();
 ```
 
 The `?.` means nothing breaks if the script has not loaded yet.
+
+## Insights extras (29 Dec 2026)
+
+All optional, all deterministic — no AI service involved.
+
+- **Angle/format tags**: pick them when creating a link; Insights ranks
+  which hooks and shapes convert.
+- **Lag + unknown trend**: automatic. The snippet stores the first
+  click time and reports click→signup lag; a signup with no stored
+  code is reported as unknown with only your site's hostname, so the
+  unknown share is visible instead of hidden.
+- **Activation**: call `SignupSleuth.reportActivation("activated")`
+  when a new user first does the core action. Posts then rank by
+  activated users, not raw signups.
+- **How-did-you-hear mismatch**: pass the answer your own form
+  collected: `SignupSleuth.reportSignup({ selfReport: answer })`.
+  The snippet never reads input values itself.
+- **Bio link**: create one in Insights (`/bio/yourname`); it always
+  points at your newest post, or rotates daily.
+- **Weekly report + link-down alerts**: set a webhook in Insights.
+  Email sending needs `RESEND_API_KEY` + `REPORT_FROM_EMAIL` on the
+  server; the scheduled sweep is `POST /api/cron/weekly` with
+  `Authorization: Bearer $CRON_SECRET`.
+- **Competitor watch**: public homepage status/headline/signup page
+  snapshots only. Their traffic and signups are never claimed.

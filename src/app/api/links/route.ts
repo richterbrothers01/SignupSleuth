@@ -12,6 +12,7 @@ import {
   FREE_LINK_LIMIT,
   isValidChannel,
   isValidDestination,
+  validTag,
   type Channel,
 } from "@/lib/types";
 
@@ -133,12 +134,22 @@ export async function POST(request: NextRequest) {
 
   // Whitelist: only these four fields are read. Extra fields (role,
   // plan, admin, userId, __proto__, …) are ignored, never merged.
-  const { destination, name, channel, groupId } = body as {
+  const { destination, name, channel, groupId, angle, format } = body as {
     destination?: unknown;
     name?: unknown;
     channel?: unknown;
     groupId?: unknown;
+    angle?: unknown;
+    format?: unknown;
   };
+  const angleValue = validTag(angle);
+  const formatValue = validTag(format);
+  if (angleValue === null || formatValue === null) {
+    return NextResponse.json(
+      { error: "Angle and format tags must be short plain text (40 characters max)." },
+      { status: 400 }
+    );
+  }
 
   // Resolve the group first, when one is named: it must belong to the
   // caller, and its site becomes the default destination when no
@@ -253,6 +264,8 @@ export async function POST(request: NextRequest) {
         name: typeof name === "string" ? name.trim() : undefined,
         channel: channelValue,
         groupId: groupIdValue,
+        angle: angleValue,
+        format: formatValue,
       },
       userId,
       FREE_LINK_LIMIT

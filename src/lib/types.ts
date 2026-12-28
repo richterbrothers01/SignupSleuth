@@ -19,7 +19,43 @@ export interface LinkRecord {
   clicks: number;
   /** The group (product) this link belongs to, or null for Ungrouped. */
   group_id: string | null;
+  /** Post angle tag, e.g. "pain", "rant", "tutorial" (29 Dec 2026). */
+  angle: string;
+  /** Post format tag, e.g. "reel", "carousel", "thread" (29 Dec 2026). */
+  format: string;
   created_at: string;
+}
+
+export const ANGLE_PRESETS = [
+  "Pain point",
+  "Rant",
+  "Tutorial",
+  "Story",
+  "Comparison",
+  "Demo",
+  "Hot take",
+  "Build in public",
+] as const;
+
+export const FORMAT_PRESETS = [
+  "Reel",
+  "Carousel",
+  "Thread",
+  "Short",
+  "Long post",
+  "Video",
+  "Image",
+  "Text",
+] as const;
+
+/** A tag is short plain text; anything else is rejected, never stored. */
+export function validTag(value: unknown): string | null {
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "string") return null;
+  const tag = value.trim().replace(/\s+/g, " ");
+  if (tag.length > 40) return null;
+  if (tag && !/^[\p{L}\p{N}][\p{L}\p{N} \-/&+']*$/u.test(tag)) return null;
+  return tag;
 }
 
 /** A link group = one product / startup, named by the user. */
@@ -39,6 +75,12 @@ export interface SignupRecord {
   /** The snippet's per-attempt id (29 Nov 2026): lets a failed classic-form
    * signup be retracted again. Null for reports that did not send one. */
   attempt_id: string | null;
+  /** Click→signup lag in ms, from the snippet's stored click time. */
+  lag_ms: number | null;
+  /** "How did you hear about us" answer, only if the site passed it. */
+  self_report: string | null;
+  /** Host the signup happened on (unknown-source attribution). */
+  site_host: string | null;
   created_at: string;
 }
 

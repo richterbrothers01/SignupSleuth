@@ -28,6 +28,8 @@ function agentPrompt(agent: string): string {
     ``,
     `Google/Apple sign-up leaves the site and returns straight to the app; the site-wide snippet is already on that landing page, so there call SignupSleuth.reportSignupIfNewAccount(user.createdAt) with the account creation time from my auth system. It reports only brand-new accounts, so returning users signing in with Google/Apple (including from the sign-in page) are never counted.`,
     ``,
+    `Optional, two one-liners: when a signed-up user first does the core action in my app, call SignupSleuth.reportActivation("activated") so posts rank by activated users. If my signup form asks "how did you hear about us", pass that answer with SignupSleuth.reportSignup({ selfReport: answer }) after signup succeeds — never read it in the snippet itself.`,
+    ``,
     `Then verify: open one of my SignupSleuth short links, check the signup page URL ends with ?ss_ref=<code>, create a test account, and confirm the signup appears in my SignupSleuth dashboard under that post. Tell me exactly which file you changed.`,
   ].join("\n");
 }

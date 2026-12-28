@@ -32,7 +32,19 @@
  *
  * Manual override, only if auto-detect does not fit your site:
  *   SignupSleuth.reportSignup();
- * Call it after a signup succeeds. It is optional, never required.
+ *   SignupSleuth.reportSignup({ selfReport: "Instagram" });
+ * The optional selfReport is your "how did you hear about us" answer,
+ * passed by YOUR code — the snippet itself never reads input values.
+ *
+ * Activation (the second event that matters):
+ *   SignupSleuth.reportActivation("created_project");
+ * Call it when a signed-up user first does the core action. It is
+ * tied to the same post as their signup, so posts can be ranked by
+ * activated users, not raw signups.
+ *
+ * No stored code? A detected signup is still reported as unknown
+ * source with just this site's hostname, so the owner can see the
+ * unknown share trend. No page path, no personal data.
  *
  * Google/Apple (OAuth) sign-up leaves your site and returns straight
  * to your app. Because the snippet is site-wide it is already on the
@@ -63,6 +75,7 @@
   } catch (e) { /* keep default origin */ }
   var API_URL = ORIGIN + "/api/signups";
   var RETRACT_URL = ORIGIN + "/api/signups/retract";
+  var EVENTS_URL = ORIGIN + "/api/events";
 
   function lsGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) {} }
@@ -84,7 +97,14 @@
   function captureCode() {
     try {
       var code = new URLSearchParams(window.location.search).get(CODE_KEY);
-      if (code) lsSet(CODE_KEY, code);
+      if (code) {
+        // First click time wins for the same code: lag is measured
+        // from when they first arrived, not a later re-click.
+        if (lsGet(CODE_KEY) !== code || !lsGet("ss_ref_at")) {
+          lsSet("ss_ref_at", String(Date.now()));
+        }
+        lsSet(CODE_KEY, code);
+      }
     } catch (e) {}
   }
   captureCode();
@@ -98,7 +118,16 @@
   function clearPending() { ssRemove(PENDING_KEY); }
 
   var reported = false;
-  function report(attemptId) {
+  function siteHost() {
+    try { return window.location.hostname || undefined; } catch (e) { return undefined; }
+  }
+  function lagMs() {
+    var at = Number(lsGet("ss_ref_at") || 0);
+    if (!at) return undefined;
+    var lag = Date.now() - at;
+    return lag >= 0 && lag <= 90 * 86400000 ? lag : undefined;
+  }
+  function report(attemptId, selfReport) {
     var code = readCode();
     if (!code || reported) return Promise.resolve(false);
     reported = true;
@@ -106,11 +135,49 @@
     return fetch(API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: code, source: "link", attemptId: attemptId || undefined }),
+      body: JSON.stringify({
+        code: code, source: "link",
+        attemptId: attemptId || undefined,
+        lagMs: lagMs(),
+        selfReport: selfReport || undefined,
+        siteHost: siteHost(),
+      }),
     }).then(function (res) {
-      if (res.ok) { lsRemove(CODE_KEY); lsRemove("ss_attempt_id"); return true; }
+      if (res.ok) {
+        // Keep the code for a later activation report, then clear
+        // the live attribution so a second signup is never double-tagged.
+        lsSet("ss_last_ref", code);
+        lsSet("ss_last_ref_at", String(Date.now()));
+        lsRemove(CODE_KEY); lsRemove("ss_ref_at"); lsRemove("ss_attempt_id");
+        return true;
+      }
       reported = false; return false;
     }).catch(function () { reported = false; return false; });
+  }
+  // Unknown-source signup: no stored code (cross-device, typed URL).
+  // Hostname only, once per session, so the owner sees unknown trend.
+  function reportUnknown(attemptId) {
+    if (reported || ssGet("ss_unknown_reported")) return Promise.resolve(false);
+    reported = true;
+    ssSet("ss_unknown_reported", "1");
+    clearPending();
+    return fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        source: "link",
+        attemptId: attemptId || undefined,
+        siteHost: siteHost(),
+      }),
+    }).then(function (res) {
+      if (!res.ok) { reported = false; ssRemove("ss_unknown_reported"); }
+      return res.ok;
+    }).catch(function () {
+      reported = false; ssRemove("ss_unknown_reported"); return false;
+    });
+  }
+  function reportOrUnknown(attemptId) {
+    return readCode() ? report(attemptId) : reportUnknown(attemptId);
   }
 
   // --- Classification: signup vs login vs neither ---------------------
@@ -211,7 +278,7 @@
 
   function arm() {
     var code = readCode();
-    if (!code || reported) return null;
+    if (reported) return null;
     var existing = getPending();
     if (existing && Date.now() - (existing.time || 0) < 5 * 60 * 1000) return existing;
     var pending = { code: code, attemptId: uuid(), time: Date.now() };
@@ -227,7 +294,7 @@
     var deadline = Date.now() + 15000;
     function check() {
       if (reported) { stop(); return; }
-      if (pageHasSuccessText()) { stop(); report(pending.attemptId); return; }
+      if (pageHasSuccessText()) { stop(); reportOrUnknown(pending.attemptId); return; }
       if (Date.now() > deadline) stop();
     }
     function stop() {
@@ -248,7 +315,7 @@
     // Retract an optimistic report if the signup page reloaded with an error.
     (function checkRetractOnLoad() {
       var pending = getPending();
-      if (!pending) return;
+      if (!pending || !pending.code) return;
       if (Date.now() - (pending.time || 0) > 30 * 60 * 1000) { clearPending(); return; }
       if (!pageHasError()) return;
       try {
@@ -266,7 +333,7 @@
     // form classifies as signup. Login forms never arm.
     document.addEventListener("submit", function (event) {
       try {
-        if (!readCode() || reported) return;
+        if (reported) return;
         if (classifyAuth(event.target) === "signup") arm();
       } catch (e) {}
     }, true);
@@ -276,7 +343,7 @@
     // signup-classified container arms the same way.
     document.addEventListener("click", function (event) {
       try {
-        if (!readCode() || reported) return;
+        if (reported) return;
         var el = event.target;
         var btn = el && el.closest ? el.closest("button, [role='button'], input[type='submit']") : null;
         if (!btn) return;
@@ -298,17 +365,17 @@
     var AUTH_ENDPOINT = /\/(auth|accounts|identity|users)(\/|$|\?)/i;
     function onAuthResponse(url, method, status) {
       try {
-        if (!readCode() || reported || status < 200 || status >= 300) return;
+        if (reported || status < 200 || status >= 300) return;
         if ((method || "GET").toUpperCase() === "GET") return;
         var u = String(url || "");
         if (u.indexOf(ORIGIN) === 0) return; // our own reporting
         if (SIGNUP_ENDPOINT.test(u)) {
           var pending = arm() || getPending();
-          report(pending ? pending.attemptId : undefined);
+          reportOrUnknown(pending ? pending.attemptId : undefined);
         } else if (AUTH_ENDPOINT.test(u) && !LOGIN_ENDPOINT.test(u) && getPending()) {
           // Generic auth endpoint succeeded while a signup form was
           // armed: that was the signup completing.
-          report(getPending().attemptId);
+          reportOrUnknown(getPending().attemptId);
         }
         // Login endpoints: deliberately nothing. Returning users
         // signing in must never be counted.
@@ -368,7 +435,7 @@
       setTimeout(function () {
         if (reported) return;
         if (pageHasError()) { clearPending(); return; }
-        report(pending.attemptId);
+        reportOrUnknown(pending.attemptId);
       }, 800);
     }
     try {
@@ -383,12 +450,17 @@
     // Classic form navigation: optimistic beacon, retracted on error reload.
     window.addEventListener("pagehide", function () {
       var pending = getPending();
-      if (!pending || reported || !pending.code) return;
+      if (!pending || reported) return;
+      if (!pending.code && ssGet("ss_unknown_reported")) return;
       try {
         if (navigator.sendBeacon) {
           navigator.sendBeacon(API_URL, new Blob([JSON.stringify({
-            code: pending.code, source: "link", attemptId: pending.attemptId,
+            code: pending.code || undefined, source: "link",
+            attemptId: pending.attemptId,
+            lagMs: pending.code ? lagMs() : undefined,
+            siteHost: siteHost(),
           })], { type: "application/json" }));
+          if (!pending.code) ssSet("ss_unknown_reported", "1");
         }
       } catch (e) {}
     });
@@ -415,8 +487,28 @@
   } catch (e) {}
 
   window.SignupSleuth = {
-    reportSignup: function (attemptId) {
-      return report(attemptId || lsGet("ss_attempt_id") || undefined);
+    reportSignup: function (arg) {
+      var attemptId = typeof arg === "string" ? arg : arg && arg.attemptId;
+      var selfReport = arg && typeof arg === "object" ? arg.selfReport : undefined;
+      if (!readCode()) return reportUnknown(attemptId || undefined);
+      return report(attemptId || lsGet("ss_attempt_id") || undefined, selfReport);
+    },
+    reportActivation: function (eventName) {
+      var code = readCode() || lsGet("ss_last_ref");
+      if (!code) return Promise.resolve(false);
+      var name = typeof eventName === "string" && /^[a-z][a-z0-9_]{0,39}$/.test(eventName)
+        ? eventName : "activated";
+      // Double-fire guard: same event inside 10s reports once.
+      var guardKey = "ss_activation_" + name;
+      var last = Number(ssGet(guardKey) || 0);
+      if (Date.now() - last < 10000) return Promise.resolve(false);
+      ssSet(guardKey, String(Date.now()));
+      return fetch(EVENTS_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: code, event: name, attemptId: uuid() }),
+      }).then(function (res) { return res.ok; })
+        .catch(function () { return false; });
     },
     reportSignupIfNewAccount: function (createdAt) {
       var createdMs = createdAt instanceof Date ? createdAt.getTime()

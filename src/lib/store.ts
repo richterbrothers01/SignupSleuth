@@ -126,6 +126,55 @@ export interface CreateLinkInput {
   channel?: Channel;
   /** The group (product) to put the link in. Null/undefined = Ungrouped. */
   groupId?: string | null;
+  angle?: string;
+  format?: string;
+}
+
+export interface SignupExtra {
+  lagMs?: number | null;
+  selfReport?: string | null;
+  siteHost?: string | null;
+}
+
+export interface ActivationRecord {
+  id: string;
+  link_code: string;
+  event_name: string;
+  created_at: string;
+}
+
+export interface BioLinkRecord {
+  id: string;
+  slug: string;
+  mode: "latest" | "rotate";
+  group_id: string | null;
+  created_at: string;
+}
+
+export interface CompetitorRecord {
+  id: string;
+  name: string;
+  url: string;
+  created_at: string;
+}
+
+export interface CompetitorSnapshotRecord {
+  id: string;
+  competitor_id: string;
+  status: string;
+  http_status: number | null;
+  title: string;
+  signup_url: string | null;
+  checked_at: string;
+}
+
+export interface LinkHealthRecord {
+  code: string;
+  status: string;
+  http_status: number | null;
+  checked_at: string;
+  consecutive_failures: number;
+  last_ok_at: string | null;
 }
 
 export interface CreateGroupInput {
@@ -138,17 +187,23 @@ export interface UserSettings {
   subdomain: string;
   emailPing: boolean;
   slackPing: boolean;
+  /** Webhook POSTed on link-down transitions + weekly report (29 Dec). */
+  alertWebhookUrl: string;
+  weeklyReport: boolean;
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
   subdomain: "",
   emailPing: false,
   slackPing: false,
+  alertWebhookUrl: "",
+  weeklyReport: false,
 };
 
 export class LinkLimitError extends Error {
   constructor() { super("Link limit reached."); this.name = "LinkLimitError"; }
 }
+
 
 export interface Store {
   createLink(input: CreateLinkInput, userId: string, limit?: number): Promise<LinkRecord>;
@@ -172,8 +227,49 @@ export interface Store {
   recordSignup(
     code: string | null,
     source: SignupSource,
-    attemptId?: string | null
+    attemptId?: string | null,
+    extra?: SignupExtra
   ): Promise<SignupRecord>;
+  recordActivation(
+    code: string,
+    eventName: string,
+    attemptId?: string | null
+  ): Promise<ActivationRecord>;
+  listActivations(userId: string): Promise<ActivationRecord[]>;
+  createBioLink(
+    userId: string,
+    slug: string,
+    mode: "latest" | "rotate",
+    groupId: string | null
+  ): Promise<BioLinkRecord>;
+  listBioLinks(userId: string): Promise<BioLinkRecord[]>;
+  deleteBioLink(id: string, userId: string): Promise<boolean>;
+  /** Public lookup for /bio/[slug]; returns owner scope for link pick. */
+  getBioLinkBySlug(
+    slug: string
+  ): Promise<{ bio: BioLinkRecord; userId: string } | null>;
+  createCompetitor(
+    userId: string,
+    name: string,
+    url: string
+  ): Promise<CompetitorRecord>;
+  listCompetitors(userId: string): Promise<CompetitorRecord[]>;
+  deleteCompetitor(id: string, userId: string): Promise<boolean>;
+  saveCompetitorSnapshot(
+    competitorId: string,
+    snap: Omit<CompetitorSnapshotRecord, "id" | "competitor_id" | "checked_at">
+  ): Promise<void>;
+  listCompetitorSnapshots(
+    userId: string
+  ): Promise<CompetitorSnapshotRecord[]>;
+  saveLinkHealth(
+    code: string,
+    status: string,
+    httpStatus: number | null
+  ): Promise<LinkHealthRecord>;
+  listLinkHealth(userId: string): Promise<LinkHealthRecord[]>;
+  /** Distinct owners, for the cron sweep only. */
+  listAllUserIds(): Promise<string[]>;
   /**
    * Delete the signup recorded for one snippet attempt (code + attemptId
    * must BOTH match). Idempotent: false when nothing matched. Only ever
@@ -317,6 +413,8 @@ type LinkRow = {
   channel: string;
   user_id: string;
   group_id: string | null;
+  angle?: string | null;
+  format?: string | null;
   created_at: string | Date;
 };
 
@@ -333,6 +431,9 @@ type SignupRow = {
   link_code: string | null;
   source: string;
   attempt_id: string | null;
+  lag_ms?: number | string | null;
+  self_report?: string | null;
+  site_host?: string | null;
   created_at: string | Date;
 };
 
@@ -341,7 +442,124 @@ type SettingsRow = {
   subdomain: string;
   email_ping: boolean;
   slack_ping: boolean;
+  alert_webhook_url?: string | null;
+  weekly_report?: boolean | null;
 };
+
+/**
+ * Auto-migration (29 Dec 2026): the 8 insights features need new
+ * columns/tables. DDL is idempotent (IF NOT EXISTS everywhere) and
+ * runs once per isolate, lazily, so deploying the code is the whole
+ * migration — no manual Neon SQL step to forget. If DDL fails the
+ * core tracker keeps working on the old schema and only the new
+ * fields degrade (logged, never silent).
+ */
+let schemaReady: Promise<boolean> | null = null;
+function ensureSchema(sql: Sql): Promise<boolean> {
+  if (schemaReady) return schemaReady;
+  schemaReady = (async () => {
+    try {
+      const statements = [
+        `alter table links add column if not exists angle text not null default ''`,
+        `alter table links add column if not exists format text not null default ''`,
+        `alter table signups add column if not exists lag_ms bigint`,
+        `alter table signups add column if not exists self_report text`,
+        `alter table signups add column if not exists site_host text`,
+        `alter table settings add column if not exists alert_webhook_url text not null default ''`,
+        `alter table settings add column if not exists weekly_report boolean not null default false`,
+        `create table if not exists activations (
+           id uuid primary key default gen_random_uuid(),
+           link_code text not null,
+           event_name text not null default 'activated',
+           attempt_id text,
+           created_at timestamptz not null default now())`,
+        `create index if not exists activations_link_idx on activations (link_code)`,
+        `create unique index if not exists activations_attempt_uidx
+           on activations (attempt_id) where attempt_id is not null`,
+        `create table if not exists bio_links (
+           id uuid primary key default gen_random_uuid(),
+           user_id text not null,
+           slug text not null unique,
+           mode text not null default 'latest',
+           group_id uuid,
+           created_at timestamptz not null default now())`,
+        `create index if not exists bio_links_user_idx on bio_links (user_id)`,
+        `create table if not exists competitors (
+           id uuid primary key default gen_random_uuid(),
+           user_id text not null,
+           name text not null,
+           url text not null,
+           created_at timestamptz not null default now())`,
+        `create index if not exists competitors_user_idx on competitors (user_id)`,
+        `create table if not exists competitor_snapshots (
+           id uuid primary key default gen_random_uuid(),
+           competitor_id uuid not null references competitors(id) on delete cascade,
+           status text not null,
+           http_status int,
+           title text not null default '',
+           signup_url text,
+           checked_at timestamptz not null default now())`,
+        `create index if not exists competitor_snap_idx
+           on competitor_snapshots (competitor_id, checked_at desc)`,
+        `create table if not exists link_health (
+           code text primary key,
+           status text not null,
+           http_status int,
+           checked_at timestamptz not null default now(),
+           consecutive_failures int not null default 0,
+           last_ok_at timestamptz)`,
+      ];
+      for (const stmt of statements) {
+        // Fixed literal DDL only — no user input ever reaches this.
+        await sql.query(stmt);
+      }
+      return true;
+    } catch (err) {
+      logStructured(
+        "warn",
+        "store.ensureSchema",
+        `insights DDL failed, core tracker unaffected: ${err instanceof Error ? err.message : "unknown"}`
+      );
+      schemaReady = null;
+      return false;
+    }
+  })();
+  return schemaReady;
+}
+
+function hostOf(url: string): string | null {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Hosts this user alone points links at. Unknown-source signups
+ * (NULL code) carrying one of these hosts are shown to this user —
+ * and only then: if two accounts link to the same host, the signup
+ * cannot be assigned honestly, so it stays shown to nobody.
+ */
+async function solelyOwnedHosts(sql: Sql, userId: string): Promise<string[]> {
+  try {
+    const rows = (await sql`
+      select user_id, destination from links
+    `) as { user_id: string; destination: string }[];
+    const owners = new Map<string, Set<string>>();
+    for (const r of rows) {
+      const host = hostOf(r.destination);
+      if (!host) continue;
+      if (!owners.has(host)) owners.set(host, new Set());
+      owners.get(host)!.add(r.user_id);
+    }
+    return [...owners.entries()]
+      .filter(([, users]) => users.size === 1 && users.has(userId))
+      .map(([host]) => host);
+  } catch {
+    return [];
+  }
+}
 
 /** Neon may return timestamptz as a Date; callers always get an ISO string. */
 function toIso(value: string | Date): string {
@@ -357,6 +575,8 @@ function toLinkRecord(row: LinkRow, clicks: number): LinkRecord {
     channel: (row.channel || "Other") as Channel,
     clicks,
     group_id: row.group_id ?? null,
+    angle: row.angle ?? "",
+    format: row.format ?? "",
     created_at: toIso(row.created_at),
   };
 }
@@ -377,6 +597,9 @@ function toSignupRecord(row: SignupRow): SignupRecord {
     link_code: row.link_code,
     source: row.source === "field" ? "field" : "link",
     attempt_id: row.attempt_id ?? null,
+    lag_ms: row.lag_ms == null ? null : Number(row.lag_ms),
+    self_report: row.self_report ?? null,
+    site_host: row.site_host ?? null,
     created_at: toIso(row.created_at),
   };
 }
@@ -387,6 +610,8 @@ function toUserSettings(row: SettingsRow | null): UserSettings {
     subdomain: row.subdomain ?? "",
     emailPing: row.email_ping ?? false,
     slackPing: row.slack_ping ?? false,
+    alertWebhookUrl: row.alert_webhook_url ?? "",
+    weeklyReport: row.weekly_report ?? false,
   };
 }
 
@@ -451,7 +676,24 @@ const neonStore: Store = {
       // snapshot is taken after the lock is held, so its count includes
       // any creator that committed before it. No separate count check
       // in the route can be raced past the free-plan limit.
-      const insert = sql`
+      const migrated = await ensureSchema(sql);
+      const insert = migrated
+        ? sql`
+        insert into links (code, destination, name, channel, user_id, group_id, angle, format)
+        select
+          ${code},
+          ${input.destination.trim()},
+          ${(input.name ?? "").trim()},
+          ${input.channel ?? "Other"},
+          ${userId},
+          ${groupId},
+          ${(input.angle ?? "").trim()},
+          ${(input.format ?? "").trim()}
+        where ${limit ?? null}::int is null
+           or (select count(*) from links where user_id = ${userId}) < ${limit ?? null}::int
+        returning *
+      `
+        : sql`
         insert into links (code, destination, name, channel, user_id, group_id)
         select
           ${code},
@@ -614,6 +856,7 @@ const neonStore: Store = {
     }
   },
 
+
   async deleteLink(code, userId) {
     const sql = getSql();
     if (!sql) return false;
@@ -665,15 +908,25 @@ const neonStore: Store = {
     }
   },
 
-  async recordSignup(code, source, attemptId) {
+  async recordSignup(code, source, attemptId, extra) {
     const sql = getSql();
     if (!sql) throw new Error("Neon is not configured.");
+    const migrated = await ensureSchema(sql);
+    const lagMs = extra?.lagMs ?? null;
+    const selfReport = extra?.selfReport ?? null;
+    const siteHost = extra?.siteHost ?? null;
     const plainInsert = async (): Promise<SignupRow[]> =>
-      (await sql`
+      migrated
+        ? ((await sql`
+        insert into signups (link_code, source, attempt_id, lag_ms, self_report, site_host)
+        values (${code}, ${source}, ${attemptId ?? null}, ${lagMs}, ${selfReport}, ${siteHost})
+        returning *
+      `) as SignupRow[])
+        : ((await sql`
         insert into signups (link_code, source, attempt_id)
         values (${code}, ${source}, ${attemptId ?? null})
         returning *
-      `) as SignupRow[];
+      `) as SignupRow[]);
     let rows: SignupRow[];
     try {
       if (attemptId) {
@@ -681,12 +934,19 @@ const neonStore: Store = {
         // attempt inserts nothing and returns the original row. Needs
         // the partial unique index in the header SQL comment.
         try {
-          rows = (await sql`
+          rows = migrated
+            ? ((await sql`
+            insert into signups (link_code, source, attempt_id, lag_ms, self_report, site_host)
+            values (${code}, ${source}, ${attemptId}, ${lagMs}, ${selfReport}, ${siteHost})
+            on conflict (attempt_id) where attempt_id is not null do nothing
+            returning *
+          `) as SignupRow[])
+            : ((await sql`
             insert into signups (link_code, source, attempt_id)
             values (${code}, ${source}, ${attemptId})
             on conflict (attempt_id) where attempt_id is not null do nothing
             returning *
-          `) as SignupRow[];
+          `) as SignupRow[]);
         } catch (error) {
           // 42P10 = no unique index matches the ON CONFLICT target,
           // i.e. the index has not been created in Neon yet. Fall back
@@ -759,16 +1019,33 @@ const neonStore: Store = {
     `) as { code: string }[];
     const codes = linkRows.map((r) => r.code);
     if (codes.length === 0) return [];
+    const migrated = await ensureSchema(sql);
+    const hosts = migrated ? await solelyOwnedHosts(sql, userId) : [];
+    // Known signups by code + unknown signups on solely-owned hosts.
+    if (!migrated) {
+      const rows = page
+        ? ((await sql`
+            select * from signups where link_code = any(${codes})
+            order by created_at desc limit ${page.limit} offset ${page.offset}
+          `) as SignupRow[])
+        : ((await sql`
+            select * from signups where link_code = any(${codes})
+            order by created_at desc
+          `) as SignupRow[]);
+      return rows.map(toSignupRecord);
+    }
     const rows = page
       ? ((await sql`
           select * from signups
           where link_code = any(${codes})
+             or (link_code is null and site_host = any(${hosts}))
           order by created_at desc
           limit ${page.limit} offset ${page.offset}
         `) as SignupRow[])
       : ((await sql`
           select * from signups
           where link_code = any(${codes})
+             or (link_code is null and site_host = any(${hosts}))
           order by created_at desc
         `) as SignupRow[]);
     return rows.map(toSignupRecord);
@@ -777,11 +1054,216 @@ const neonStore: Store = {
   async countSignups(userId) {
     const sql = getSql();
     if (!sql) return 0;
-    const rows = (await sql`
+    const migrated = await ensureSchema(sql);
+    const hosts = migrated ? await solelyOwnedHosts(sql, userId) : [];
+    const rows = migrated
+      ? ((await sql`
       select count(*)::int as n from signups
       where link_code in (select code from links where user_id = ${userId})
-    `) as { n: number }[];
+         or (link_code is null and site_host = any(${hosts}))
+    `) as { n: number }[])
+      : ((await sql`
+      select count(*)::int as n from signups
+      where link_code in (select code from links where user_id = ${userId})
+    `) as { n: number }[]);
     return rows[0]?.n ?? 0;
+  },
+
+  async recordActivation(code, eventName, attemptId) {
+    const sql = getSql();
+    if (!sql) throw new Error("Neon is not configured.");
+    await ensureSchema(sql);
+    let rows = (await sql`
+      insert into activations (link_code, event_name, attempt_id)
+      values (${code}, ${eventName}, ${attemptId ?? null})
+      on conflict (attempt_id) where attempt_id is not null do nothing
+      returning *
+    `) as { id: string; link_code: string; event_name: string; created_at: string | Date }[];
+    if (rows.length === 0 && attemptId) {
+      rows = (await sql`
+        select * from activations where attempt_id = ${attemptId}
+      `) as typeof rows;
+    }
+    if (rows.length === 0) throw new Error("Could not record activation.");
+    const r = rows[0];
+    return { id: r.id, link_code: r.link_code, event_name: r.event_name, created_at: toIso(r.created_at) };
+  },
+
+  async listActivations(userId) {
+    const sql = getSql();
+    if (!sql) return [];
+    if (!(await ensureSchema(sql))) return [];
+    const rows = (await sql`
+      select * from activations
+      where link_code in (select code from links where user_id = ${userId})
+      order by created_at desc limit 1000
+    `) as { id: string; link_code: string; event_name: string; created_at: string | Date }[];
+    return rows.map((r) => ({
+      id: r.id, link_code: r.link_code, event_name: r.event_name,
+      created_at: toIso(r.created_at),
+    }));
+  },
+
+  async createBioLink(userId, slug, mode, groupId) {
+    const sql = getSql();
+    if (!sql) throw new Error("Neon is not configured.");
+    await ensureSchema(sql);
+    if (groupId) {
+      const group = await sql`
+        select id from groups where id = ${groupId} and user_id = ${userId}
+      `;
+      if (group.length === 0) throw new Error("That group does not exist.");
+    }
+    const rows = (await sql`
+      insert into bio_links (user_id, slug, mode, group_id)
+      values (${userId}, ${slug}, ${mode}, ${groupId})
+      returning *
+    `) as { id: string; slug: string; mode: string; group_id: string | null; created_at: string | Date }[];
+    const r = rows[0];
+    return { id: r.id, slug: r.slug, mode: r.mode === "rotate" ? "rotate" : "latest", group_id: r.group_id, created_at: toIso(r.created_at) };
+  },
+
+  async listBioLinks(userId) {
+    const sql = getSql();
+    if (!sql || !(await ensureSchema(sql))) return [];
+    const rows = (await sql`
+      select * from bio_links where user_id = ${userId} order by created_at asc
+    `) as { id: string; slug: string; mode: string; group_id: string | null; created_at: string | Date }[];
+    return rows.map((r) => ({
+      id: r.id, slug: r.slug, mode: r.mode === "rotate" ? "rotate" as const : "latest" as const,
+      group_id: r.group_id, created_at: toIso(r.created_at),
+    }));
+  },
+
+  async deleteBioLink(id, userId) {
+    const sql = getSql();
+    if (!sql || !(await ensureSchema(sql))) return false;
+    const rows = await sql`
+      delete from bio_links where id = ${id} and user_id = ${userId} returning id
+    `;
+    return rows.length > 0;
+  },
+
+  async getBioLinkBySlug(slug) {
+    const sql = getSql();
+    if (!sql || !(await ensureSchema(sql))) return null;
+    const rows = (await sql`
+      select * from bio_links where slug = ${slug}
+    `) as { id: string; user_id: string; slug: string; mode: string; group_id: string | null; created_at: string | Date }[];
+    if (rows.length === 0) return null;
+    const r = rows[0];
+    return {
+      userId: r.user_id,
+      bio: { id: r.id, slug: r.slug, mode: r.mode === "rotate" ? "rotate" as const : "latest" as const, group_id: r.group_id, created_at: toIso(r.created_at) },
+    };
+  },
+
+  async createCompetitor(userId, name, url) {
+    const sql = getSql();
+    if (!sql) throw new Error("Neon is not configured.");
+    await ensureSchema(sql);
+    const rows = (await sql`
+      insert into competitors (user_id, name, url)
+      values (${userId}, ${name}, ${url}) returning *
+    `) as { id: string; name: string; url: string; created_at: string | Date }[];
+    const r = rows[0];
+    return { id: r.id, name: r.name, url: r.url, created_at: toIso(r.created_at) };
+  },
+
+  async listCompetitors(userId) {
+    const sql = getSql();
+    if (!sql || !(await ensureSchema(sql))) return [];
+    const rows = (await sql`
+      select * from competitors where user_id = ${userId} order by created_at asc
+    `) as { id: string; name: string; url: string; created_at: string | Date }[];
+    return rows.map((r) => ({ id: r.id, name: r.name, url: r.url, created_at: toIso(r.created_at) }));
+  },
+
+  async deleteCompetitor(id, userId) {
+    const sql = getSql();
+    if (!sql || !(await ensureSchema(sql))) return false;
+    const rows = await sql`
+      delete from competitors where id = ${id} and user_id = ${userId} returning id
+    `;
+    return rows.length > 0;
+  },
+
+  async saveCompetitorSnapshot(competitorId, snap) {
+    const sql = getSql();
+    if (!sql || !(await ensureSchema(sql))) return;
+    await sql`
+      insert into competitor_snapshots (competitor_id, status, http_status, title, signup_url)
+      values (${competitorId}, ${snap.status}, ${snap.http_status}, ${snap.title}, ${snap.signup_url})
+    `;
+  },
+
+  async listCompetitorSnapshots(userId) {
+    const sql = getSql();
+    if (!sql || !(await ensureSchema(sql))) return [];
+    const rows = (await sql`
+      select s.* from competitor_snapshots s
+      join competitors c on c.id = s.competitor_id
+      where c.user_id = ${userId}
+      order by s.checked_at desc limit 200
+    `) as { id: string; competitor_id: string; status: string; http_status: number | null; title: string; signup_url: string | null; checked_at: string | Date }[];
+    return rows.map((r) => ({
+      id: r.id, competitor_id: r.competitor_id, status: r.status,
+      http_status: r.http_status, title: r.title, signup_url: r.signup_url,
+      checked_at: toIso(r.checked_at),
+    }));
+  },
+
+  async saveLinkHealth(code, status, httpStatus) {
+    const sql = getSql();
+    if (!sql) throw new Error("Neon is not configured.");
+    await ensureSchema(sql);
+    const rows = (await sql`
+      insert into link_health (code, status, http_status, checked_at, consecutive_failures, last_ok_at)
+      values (${code}, ${status}, ${httpStatus}, now(),
+              ${status === "down" ? 1 : 0},
+              ${status === "up" ? new Date().toISOString() : null})
+      on conflict (code) do update set
+        status = excluded.status,
+        http_status = excluded.http_status,
+        checked_at = now(),
+        consecutive_failures = case when excluded.status = 'down'
+          then link_health.consecutive_failures + 1 else 0 end,
+        last_ok_at = case when excluded.status = 'up'
+          then now() else link_health.last_ok_at end
+      returning *
+    `) as { code: string; status: string; http_status: number | null; checked_at: string | Date; consecutive_failures: number; last_ok_at: string | Date | null }[];
+    const r = rows[0];
+    return {
+      code: r.code, status: r.status, http_status: r.http_status,
+      checked_at: toIso(r.checked_at),
+      consecutive_failures: r.consecutive_failures,
+      last_ok_at: r.last_ok_at ? toIso(r.last_ok_at) : null,
+    };
+  },
+
+  async listLinkHealth(userId) {
+    const sql = getSql();
+    if (!sql || !(await ensureSchema(sql))) return [];
+    const rows = (await sql`
+      select h.* from link_health h
+      join links l on l.code = h.code
+      where l.user_id = ${userId}
+    `) as { code: string; status: string; http_status: number | null; checked_at: string | Date; consecutive_failures: number; last_ok_at: string | Date | null }[];
+    return rows.map((r) => ({
+      code: r.code, status: r.status, http_status: r.http_status,
+      checked_at: toIso(r.checked_at),
+      consecutive_failures: r.consecutive_failures,
+      last_ok_at: r.last_ok_at ? toIso(r.last_ok_at) : null,
+    }));
+  },
+
+  async listAllUserIds() {
+    const sql = getSql();
+    if (!sql) return [];
+    const rows = (await sql`
+      select distinct user_id from links
+    `) as { user_id: string }[];
+    return rows.map((r) => r.user_id);
   },
 
   async deleteAllUserData(userId) {
@@ -801,6 +1283,16 @@ const neonStore: Store = {
       delete from clicks
       where link_code in (select code from links where user_id = ${userId})
     `;
+    if (await ensureSchema(sql)) {
+      await sql`
+        delete from activations
+        where link_code in (select code from links where user_id = ${userId})`;
+      await sql`
+        delete from link_health
+        where code in (select code from links where user_id = ${userId})`;
+      await sql`delete from bio_links where user_id = ${userId}`;
+      await sql`delete from competitors where user_id = ${userId}`;
+    }
     await sql`delete from links where user_id = ${userId}`;
     await sql`delete from groups where user_id = ${userId}`;
     await sql`delete from settings where user_id = ${userId}`;
@@ -821,7 +1313,29 @@ const neonStore: Store = {
     if (!sql) throw new Error("Neon is not configured.");
     let rows: SettingsRow[];
     try {
-      rows = (await sql`
+      const migrated = await ensureSchema(sql);
+      rows = migrated
+        ? ((await sql`
+        insert into settings (user_id, subdomain, email_ping, slack_ping, alert_webhook_url, weekly_report, updated_at)
+        values (
+          ${userId},
+          ${settings.subdomain.trim().toLowerCase()},
+          ${settings.emailPing},
+          ${settings.slackPing},
+          ${settings.alertWebhookUrl.trim()},
+          ${settings.weeklyReport},
+          ${new Date().toISOString()}
+        )
+        on conflict (user_id) do update set
+          subdomain = excluded.subdomain,
+          email_ping = excluded.email_ping,
+          slack_ping = excluded.slack_ping,
+          alert_webhook_url = excluded.alert_webhook_url,
+          weekly_report = excluded.weekly_report,
+          updated_at = excluded.updated_at
+        returning *
+      `) as SettingsRow[])
+        : ((await sql`
         insert into settings (user_id, subdomain, email_ping, slack_ping, updated_at)
         values (
           ${userId},
@@ -836,7 +1350,7 @@ const neonStore: Store = {
           slack_ping = excluded.slack_ping,
           updated_at = excluded.updated_at
         returning *
-      `) as SettingsRow[];
+      `) as SettingsRow[]);
     } catch (error) {
       throw new Error(
         error instanceof Error ? error.message : "Could not save settings."
@@ -866,6 +1380,11 @@ interface MemoryUserState {
   signups: SignupRecord[];
   settings: UserSettings;
   seeded: boolean;
+  activations: ActivationRecord[];
+  bioLinks: BioLinkRecord[];
+  competitors: CompetitorRecord[];
+  snapshots: CompetitorSnapshotRecord[];
+  health: Map<string, LinkHealthRecord>;
 }
 
 const memoryUsers = new Map<string, MemoryUserState>();
@@ -878,6 +1397,8 @@ function seedMemoryUser(state: MemoryUserState): void {
     {
       id: randomId(),
       code: "reel14",
+      angle: "Rant",
+      format: "Reel",
       destination: "https://example.com/signup",
       name: "Reel 14",
       channel: "Instagram",
@@ -888,6 +1409,8 @@ function seedMemoryUser(state: MemoryUserState): void {
     {
       id: randomId(),
       code: "post22",
+      angle: "Pain point",
+      format: "Thread",
       destination: "https://example.com/signup",
       name: "Post 22",
       channel: "X",
@@ -898,6 +1421,8 @@ function seedMemoryUser(state: MemoryUserState): void {
     {
       id: randomId(),
       code: "reddit",
+      angle: "Story",
+      format: "Long post",
       destination: "https://example.com/signup",
       name: "Reddit thread",
       channel: "Reddit",
@@ -908,6 +1433,8 @@ function seedMemoryUser(state: MemoryUserState): void {
     {
       id: randomId(),
       code: "short7",
+      angle: "Demo",
+      format: "Short",
       destination: "https://example.com/signup",
       name: "Short 7",
       channel: "YouTube",
@@ -930,6 +1457,9 @@ function seedMemoryUser(state: MemoryUserState): void {
         link_code: code,
         source,
         attempt_id: null,
+        lag_ms: (i + 1) * 42 * 60_000,
+        self_report: i === 0 ? "Instagram" : null,
+        site_host: "example.com",
         created_at: minutesAgo(startMin + i * 37),
       });
     }
@@ -951,6 +1481,11 @@ function getMemoryUser(userId: string): MemoryUserState {
       signups: [],
       settings: { ...DEFAULT_SETTINGS },
       seeded: false,
+      activations: [],
+      bioLinks: [],
+      competitors: [],
+      snapshots: [],
+      health: new Map(),
     };
     memoryUsers.set(userId, state);
   }
@@ -987,6 +1522,8 @@ const memoryStore: Store = {
       channel: input.channel ?? "Other",
       clicks: 0,
       group_id: input.groupId ?? null,
+      angle: (input.angle ?? "").trim(),
+      format: (input.format ?? "").trim(),
       created_at: new Date().toISOString(),
     };
     state.links.unshift(link);
@@ -1049,6 +1586,7 @@ const memoryStore: Store = {
     return findMemoryLink(code)?.link ?? null;
   },
 
+
   async deleteLink(code, userId) {
     const state = getMemoryUser(userId);
     const index = state.links.findIndex((l) => l.code === code);
@@ -1063,7 +1601,7 @@ const memoryStore: Store = {
     if (found) found.link.clicks += 1;
   },
 
-  async recordSignup(code, source, attemptId) {
+  async recordSignup(code, source, attemptId, extra) {
     // Dedupe by attemptId, mirroring the Neon unique index: a retried
     // report returns the original row instead of recording twice.
     if (attemptId) {
@@ -1083,6 +1621,9 @@ const memoryStore: Store = {
       link_code: code,
       source,
       attempt_id: attemptId ?? null,
+      lag_ms: extra?.lagMs ?? null,
+      self_report: extra?.selfReport ?? null,
+      site_host: extra?.siteHost ?? null,
       created_at: new Date().toISOString(),
     };
     if (code === null) {
@@ -1128,14 +1669,153 @@ const memoryStore: Store = {
 
   async listSignups(userId, page) {
     const state = getMemoryUser(userId);
-    const sorted = [...state.signups].sort((a, b) =>
+    const owners = new Map<string, Set<string>>();
+    for (const [uid, st] of memoryUsers) {
+      for (const l of st.links) {
+        const host = hostOf(l.destination);
+        if (!host) continue;
+        if (!owners.has(host)) owners.set(host, new Set());
+        owners.get(host)!.add(uid);
+      }
+    }
+    const myHosts = new Set(
+      [...owners.entries()]
+        .filter(([, users]) => users.size === 1 && users.has(userId))
+        .map(([host]) => host)
+    );
+    const unknown = memoryUnknownSignups.filter(
+      (s) => s.site_host !== null && myHosts.has(s.site_host)
+    );
+    const sorted = [...state.signups, ...unknown].sort((a, b) =>
       b.created_at.localeCompare(a.created_at)
     );
     return page ? sorted.slice(page.offset, page.offset + page.limit) : sorted;
   },
 
   async countSignups(userId) {
-    return getMemoryUser(userId).signups.length;
+    return (await this.listSignups(userId)).length;
+  },
+
+  async recordActivation(code, eventName, attemptId) {
+    if (attemptId) {
+      for (const state of memoryUsers.values()) {
+        const existing = state.activations.find(
+          (a) => (a as { attempt_id?: string }).attempt_id === attemptId
+        );
+        if (existing) return existing;
+      }
+    }
+    const record: ActivationRecord & { attempt_id?: string } = {
+      id: randomId(),
+      link_code: code,
+      event_name: eventName,
+      created_at: new Date().toISOString(),
+      attempt_id: attemptId ?? undefined,
+    };
+    const found = findMemoryLink(code);
+    if (found) getMemoryUser(found.userId).activations.unshift(record);
+    return record;
+  },
+
+  async listActivations(userId) {
+    return [...getMemoryUser(userId).activations];
+  },
+
+  async createBioLink(userId, slug, mode, groupId) {
+    for (const state of memoryUsers.values()) {
+      if (state.bioLinks.some((b) => b.slug === slug)) {
+        throw new Error("That bio slug is taken.");
+      }
+    }
+    const bio: BioLinkRecord = {
+      id: randomId(), slug, mode, group_id: groupId,
+      created_at: new Date().toISOString(),
+    };
+    getMemoryUser(userId).bioLinks.push(bio);
+    return { ...bio };
+  },
+
+  async listBioLinks(userId) {
+    return getMemoryUser(userId).bioLinks.map((b) => ({ ...b }));
+  },
+
+  async deleteBioLink(id, userId) {
+    const state = getMemoryUser(userId);
+    const i = state.bioLinks.findIndex((b) => b.id === id);
+    if (i === -1) return false;
+    state.bioLinks.splice(i, 1);
+    return true;
+  },
+
+  async getBioLinkBySlug(slug) {
+    for (const [userId, state] of memoryUsers) {
+      const bio = state.bioLinks.find((b) => b.slug === slug);
+      if (bio) return { bio: { ...bio }, userId };
+    }
+    return null;
+  },
+
+  async createCompetitor(userId, name, url) {
+    const competitor: CompetitorRecord = {
+      id: randomId(), name, url, created_at: new Date().toISOString(),
+    };
+    getMemoryUser(userId).competitors.push(competitor);
+    return { ...competitor };
+  },
+
+  async listCompetitors(userId) {
+    return getMemoryUser(userId).competitors.map((c) => ({ ...c }));
+  },
+
+  async deleteCompetitor(id, userId) {
+    const state = getMemoryUser(userId);
+    const i = state.competitors.findIndex((c) => c.id === id);
+    if (i === -1) return false;
+    state.competitors.splice(i, 1);
+    state.snapshots = state.snapshots.filter((s) => s.competitor_id !== id);
+    return true;
+  },
+
+  async saveCompetitorSnapshot(competitorId, snap) {
+    for (const state of memoryUsers.values()) {
+      if (state.competitors.some((c) => c.id === competitorId)) {
+        state.snapshots.unshift({
+          id: randomId(), competitor_id: competitorId,
+          status: snap.status, http_status: snap.http_status,
+          title: snap.title, signup_url: snap.signup_url,
+          checked_at: new Date().toISOString(),
+        });
+        return;
+      }
+    }
+  },
+
+  async listCompetitorSnapshots(userId) {
+    return [...getMemoryUser(userId).snapshots];
+  },
+
+  async saveLinkHealth(code, status, httpStatus) {
+    const found = findMemoryLink(code);
+    const state = found ? getMemoryUser(found.userId) : null;
+    const prev = state?.health.get(code);
+    const record: LinkHealthRecord = {
+      code, status, http_status: httpStatus,
+      checked_at: new Date().toISOString(),
+      consecutive_failures:
+        status === "down" ? (prev?.consecutive_failures ?? 0) + 1 : 0,
+      last_ok_at:
+        status === "up" ? new Date().toISOString() : prev?.last_ok_at ?? null,
+    };
+    state?.health.set(code, record);
+    return { ...record };
+  },
+
+  async listLinkHealth(userId) {
+    return [...getMemoryUser(userId).health.values()];
+  },
+
+  async listAllUserIds() {
+    return [...memoryUsers.keys()];
   },
 
   async deleteAllUserData(userId) {

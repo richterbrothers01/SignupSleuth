@@ -4,7 +4,6 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import CookieBanner from "@/components/cookie-banner";
-import MobileGate from "@/components/MobileGate";
 import LogoutWarning from "@/components/LogoutWarning";
 
 const inter = Inter({
@@ -150,7 +149,6 @@ export default function RootLayout({
       />
       {children}
       <CookieBanner />
-      <MobileGate />
     </>
   );
 

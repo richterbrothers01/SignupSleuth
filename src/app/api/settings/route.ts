@@ -24,10 +24,12 @@ function validSettings(body: unknown): UserSettings | string {
   // Whitelist: only these three fields are read. Extra fields (role,
   // plan, admin, userId, __proto__, …) are ignored, never merged into
   // the settings object — the result below is built field by field.
-  const { subdomain, emailPing, slackPing } = body as {
+  const { subdomain, emailPing, slackPing, alertWebhookUrl, weeklyReport } = body as {
     subdomain?: unknown;
     emailPing?: unknown;
     slackPing?: unknown;
+    alertWebhookUrl?: unknown;
+    weeklyReport?: unknown;
   };
   if (subdomain !== undefined && typeof subdomain !== "string") {
     return "subdomain must be a string.";
@@ -42,10 +44,28 @@ function validSettings(body: unknown): UserSettings | string {
   if (slackPing !== undefined && typeof slackPing !== "boolean") {
     return "slackPing must be true or false.";
   }
+  if (alertWebhookUrl !== undefined && typeof alertWebhookUrl !== "string") {
+    return "alertWebhookUrl must be a string.";
+  }
+  const webhook = typeof alertWebhookUrl === "string" ? alertWebhookUrl.trim() : "";
+  if (webhook) {
+    try {
+      const u = new URL(webhook);
+      if (u.protocol !== "https:") return "Webhook URL must start with https://";
+    } catch {
+      return "Webhook URL is not a valid URL.";
+    }
+    if (webhook.length > 500) return "Webhook URL is too long.";
+  }
+  if (weeklyReport !== undefined && typeof weeklyReport !== "boolean") {
+    return "weeklyReport must be true or false.";
+  }
   return {
     subdomain: sub,
     emailPing: emailPing === true,
     slackPing: slackPing === true,
+    alertWebhookUrl: webhook,
+    weeklyReport: weeklyReport === true,
   };
 }
 
@@ -120,6 +140,14 @@ export async function PUT(request: NextRequest) {
         (body as { slackPing?: unknown }).slackPing === undefined
           ? current.slackPing
           : parsed.slackPing,
+      alertWebhookUrl:
+        (body as { alertWebhookUrl?: unknown }).alertWebhookUrl === undefined
+          ? current.alertWebhookUrl
+          : parsed.alertWebhookUrl,
+      weeklyReport:
+        (body as { weeklyReport?: unknown }).weeklyReport === undefined
+          ? current.weeklyReport
+          : parsed.weeklyReport,
     };
     const settings = await store.saveUserSettings(userId, merged);
     return NextResponse.json({ settings });

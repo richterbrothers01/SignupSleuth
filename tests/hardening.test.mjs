@@ -524,3 +524,170 @@ test("snippet connection markers: strong only", async () => {
   assert.equal(snippetMarkersIn("<html>hello</html>"), false);
   assert.equal(snippetMarkersIn(undefined), false);
 });
+
+// --- Insights: 8 features, deterministic, no AI (29 Dec 2026) ---
+const insights = await import("../src/lib/insights.ts");
+const { validTag } = await import("../src/lib/types.ts");
+
+const mkLink = (code, extra = {}) => ({
+  id: code, code, destination: "https://example.com/signup", name: code,
+  channel: "Instagram", clicks: 100, group_id: null, angle: "", format: "",
+  created_at: "2026-12-20T00:00:00.000Z", ...extra,
+});
+const mkSignup = (code, extra = {}) => ({
+  id: Math.random().toString(36), link_code: code, source: "link",
+  attempt_id: null, lag_ms: null, self_report: null, site_host: null,
+  created_at: new Date().toISOString(), ...extra,
+});
+
+test("insights: angle/format breakdown ranks by signups with conversion", () => {
+  const links = [
+    mkLink("a", { angle: "Rant", format: "Reel", clicks: 200 }),
+    mkLink("b", { angle: "Tutorial", format: "Reel", clicks: 50 }),
+  ];
+  const signups = [mkSignup("a"), mkSignup("a"), mkSignup("b"), mkSignup("b"), mkSignup("b")];
+  const angles = insights.angleBreakdown(links, signups, []);
+  assert.equal(angles[0].tag, "Tutorial");
+  assert.equal(angles[0].signups, 3);
+  assert.equal(angles[0].conversion, 3 / 50);
+  const formats = insights.formatBreakdown(links, signups, []);
+  assert.equal(formats[0].tag, "Reel");
+  assert.equal(formats[0].signups, 5);
+  assert.equal(validTag("Pain point"), "Pain point");
+  assert.equal(validTag("<script>"), null);
+  assert.equal(validTag("x".repeat(41)), null);
+});
+
+test("insights: lag median, buckets, formatting", () => {
+  const signups = [60_000, 3_600_000, 86_400_000].map((lag_ms) => mkSignup("a", { lag_ms }));
+  const lag = insights.lagSummary(signups);
+  assert.equal(lag.samples, 3);
+  assert.equal(lag.medianMs, 3_600_000);
+  assert.equal(insights.formatLag(3_600_000), "1.0h");
+  assert.equal(insights.formatLag(null), "—");
+  assert.equal(insights.lagSummary([]).medianMs, null);
+});
+
+test("insights: unknown trend share per day", () => {
+  const now = new Date();
+  const signups = [mkSignup("a"), mkSignup(null), mkSignup(null)];
+  const trend = insights.unknownTrend(signups, 30, now);
+  const today = trend[trend.length - 1];
+  assert.equal(today.known, 1);
+  assert.equal(today.unknown, 2);
+  assert.ok(Math.abs(today.unknownShare - 2 / 3) < 1e-9);
+});
+
+test("insights: activation ranking beats raw signups", () => {
+  const links = [mkLink("a"), mkLink("b")];
+  const signups = [mkSignup("a"), mkSignup("a"), mkSignup("a"), mkSignup("b")];
+  const events = [
+    { id: "1", link_code: "b", event_name: "activated", created_at: new Date().toISOString() },
+  ];
+  const ranking = insights.activationRanking(links, signups, events);
+  assert.equal(ranking[0].code, "b");
+  assert.equal(ranking[0].activationRate, 1);
+});
+
+test("insights: mismatch normalizes aliases, counts pairs", () => {
+  const links = [mkLink("a", { channel: "Instagram" })];
+  const signups = [
+    mkSignup("a", { self_report: "IG" }),
+    mkSignup("a", { self_report: "Google" }),
+    mkSignup("a", {}),
+  ];
+  const m = insights.mismatchSummary(links, signups);
+  assert.equal(m.reported, 2);
+  assert.equal(m.matched, 1);
+  assert.equal(m.mismatched, 1);
+  assert.deepEqual(m.pairs, [{ said: "Other", actual: "Instagram", count: 1 }]);
+});
+
+test("insights: bio pick latest and daily rotate", () => {
+  const links = [
+    mkLink("old", { created_at: "2026-12-01T00:00:00.000Z" }),
+    mkLink("new", { created_at: "2026-12-28T00:00:00.000Z" }),
+  ];
+  assert.equal(insights.pickBioLink(links, "latest").code, "new");
+  const day = new Date(86_400_000 * 10);
+  assert.ok(["old", "new"].includes(insights.pickBioLink(links, "rotate", day).code));
+  assert.equal(insights.pickBioLink([], "latest"), null);
+});
+
+test("insights: weekly report counts, dead posts, markdown", () => {
+  const links = [mkLink("a", { clicks: 50 }), mkLink("dead", { clicks: 90 })];
+  const signups = [mkSignup("a"), mkSignup(null)];
+  const report = insights.weeklyReport(links, signups, []);
+  assert.equal(report.signups, 2);
+  assert.equal(report.unknown, 1);
+  assert.equal(report.unknownShare, 0.5);
+  assert.equal(report.deadPosts[0].name, "dead");
+  assert.match(report.markdown, /weekly report/);
+});
+
+test("insights: health classify, bot-block is unknown not down", () => {
+  assert.equal(insights.classifyHealth(200), "up");
+  assert.equal(insights.classifyHealth(302), "up");
+  assert.equal(insights.classifyHealth(500), "down");
+  assert.equal(insights.classifyHealth(null), "down");
+  assert.equal(insights.classifyHealth(403), "unknown");
+  assert.equal(insights.classifyHealth(429), "unknown");
+});
+
+test("insights: competitor changes diff", () => {
+  const prev = { status: "up", httpStatus: 200, title: "Old", signupUrl: null, checkedAt: "" };
+  const next = { status: "up", httpStatus: 200, title: "New", signupUrl: "https://x.com/signup", checkedAt: "" };
+  const changes = insights.competitorChanges(prev, next);
+  assert.ok(changes.some((c) => /title changed/.test(c)));
+  assert.ok(changes.some((c) => /Signup page appeared/.test(c)));
+  assert.deepEqual(insights.competitorChanges(next, next), ["No change since last check."]);
+});
+
+test("store insights: tags, lag, unknown host scoping, activation, bio, health", async () => {
+  delete process.env.DATABASE_URL;
+  const store = getStore();
+  const user = "insights-user-" + Math.random();
+  const link = await store.createLink(
+    { destination: "https://solely-owned.example.com/signup", name: "Rant 1", channel: "Instagram", angle: "Rant", format: "Reel" },
+    user
+  );
+  assert.equal(link.angle, "Rant");
+  assert.equal(link.format, "Reel");
+  await store.recordSignup(link.code, "link", crypto.randomUUID(), {
+    lagMs: 120_000, selfReport: "Google", siteHost: "solely-owned.example.com",
+  });
+  await store.recordSignup(null, "link", crypto.randomUUID(), {
+    siteHost: "solely-owned.example.com",
+  });
+  const signups = await store.listSignups(user);
+  assert.ok(signups.some((s) => s.lag_ms === 120_000 && s.self_report === "Google"));
+  assert.ok(signups.some((s) => s.link_code === null), "unknown on solely-owned host visible");
+  // Another user must not see that unknown signup.
+  const other = await store.listSignups("insights-other-" + Math.random());
+  assert.ok(!other.some((s) => s.site_host === "solely-owned.example.com"));
+  const attempt = crypto.randomUUID();
+  await store.recordActivation(link.code, "activated", attempt);
+  await store.recordActivation(link.code, "activated", attempt);
+  assert.equal((await store.listActivations(user)).length, 1, "activation deduped");
+  const bio = await store.createBioLink(user, "testbio-" + Math.floor(Math.random() * 1e6), "latest", null);
+  assert.equal((await store.getBioLinkBySlug(bio.slug)).userId, user);
+  const health = await store.saveLinkHealth(link.code, "down", 500);
+  assert.equal(health.consecutive_failures, 1);
+  const health2 = await store.saveLinkHealth(link.code, "down", 500);
+  assert.equal(health2.consecutive_failures, 2);
+  const competitor = await store.createCompetitor(user, "Rival", "https://rival.example.com");
+  await store.saveCompetitorSnapshot(competitor.id, {
+    status: "up", http_status: 200, title: "Rival", signup_url: null,
+  });
+  assert.equal((await store.listCompetitorSnapshots(user)).length, 1);
+});
+
+test("snippet: lag, unknown, activation, self-report, still no input values", () => {
+  const src = readFileSync(new URL("../public/snippet.js", import.meta.url), "utf8");
+  assert.match(src, /ss_ref_at/);
+  assert.match(src, /reportUnknown/);
+  assert.match(src, /reportActivation/);
+  assert.match(src, /selfReport/);
+  assert.match(src, /siteHost/);
+  assert.doesNotMatch(src, /\.value\b(?!\s*\|\|)/);
+});

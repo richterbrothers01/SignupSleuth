@@ -148,3 +148,19 @@ export function LegalSkeleton() {
     </Shell>
   );
 }
+
+
+export function InsightsSkeleton() {
+  return (
+    <Shell label="Loading insights">
+      <Title w="w-44" />
+      <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[0,1,2,3].map(i=>(<div key={i} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4"><SkeletonBar className="h-3 w-20" /><SkeletonBar className="mt-3 h-7 w-16 max-w-full" /><SkeletonBar className="mt-2 h-3 w-24 max-w-full" /></div>))}
+      </div>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        {[0,1,2,3].map(i=>(<Card key={i}><SkeletonBar className="h-6 w-44 max-w-full" /><SkeletonBar className="mt-1 h-4 w-64 max-w-full" />{[0,1,2].map(j=>(<SkeletonBar key={j} className="mt-4 h-9 w-full rounded-xl" />))}</Card>))}
+      </div>
+      <Card className="mt-4"><SkeletonBar className="h-6 w-40" /><SkeletonBar className="mt-4 h-32 w-full rounded-2xl" /></Card>
+    </Shell>
+  );
+}

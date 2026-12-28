@@ -193,6 +193,16 @@ export default function LinksTable({
                     >
                       {link.channel}
                     </span>
+                    {link.angle && (
+                      <span className="shrink-0 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-bold text-primary">
+                        {link.angle}
+                      </span>
+                    )}
+                    {link.format && (
+                      <span className="shrink-0 rounded-full border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[10px] font-bold text-white/70">
+                        {link.format}
+                      </span>
+                    )}
                   </div>
                   <div className="flex shrink-0 gap-4 font-mono text-xs">
                     <span className="text-white/60">

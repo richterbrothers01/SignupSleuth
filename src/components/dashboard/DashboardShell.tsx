@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { usePathname, useRouter } from "next/navigation";
-import { Menu01Icon } from "hugeicons-react";
+import { ArrowLeft01Icon, Menu01Icon } from "hugeicons-react";
 import { cn } from "@/lib/utils";
 import { isClerkConfigured } from "@/lib/clerk";
 import ThemeToggle from "@/components/theme-toggle";
@@ -11,12 +11,14 @@ import GitHubStarsButton from "@/components/GitHubStarsButton";
 import ProfileDropdown from "@/components/ProfileDropdown";
 import CommandPalette from "@/components/command/CommandPalette";
 import DashboardSidebar from "./DashboardSidebar";
+import MobileTabBar from "./MobileChassis";
 import OAuthAttribution from "./OAuthAttribution";
 import { PageReadyContext } from "./page-ready";
 import {
   AnalyticsSkeleton,
   DashboardSkeleton,
   DonateSkeleton,
+  InsightsSkeleton,
   GroupsSkeleton,
   LegalSkeleton,
   SettingsSkeleton,
@@ -26,6 +28,7 @@ import {
 const PAGE_SKELETON: Partial<Record<ShellPage, () => ReactNode>> = {
   home: () => <DashboardSkeleton />,
   analytics: () => <AnalyticsSkeleton />,
+  insights: () => <InsightsSkeleton />,
   groups: () => <GroupsSkeleton />,
   settings: () => <SettingsSkeleton />,
   subscribe: () => <SubscribeSkeleton />,
@@ -35,6 +38,7 @@ const PAGE_SKELETON: Partial<Record<ShellPage, () => ReactNode>> = {
 export type ShellPage =
   | "home"
   | "analytics"
+  | "insights"
   | "groups"
   | "settings"
   | "subscribe"
@@ -51,6 +55,7 @@ export type ShellPage =
 const PATH_TO_PAGE: Record<string, ShellPage> = {
   "/dashboard": "home",
   "/analytics": "analytics",
+  "/insights": "insights",
   "/groups": "groups",
   "/settings": "settings",
   "/subscribe": "subscribe",
@@ -154,7 +159,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
   // Prefetch every main route once the shell is up (idle), so clicks
   // land on already-fetched pages instead of waiting on the network.
   useEffect(() => {
-    const paths = ["/dashboard", "/analytics", "/groups", "/subscribe", "/donate", "/settings"];
+    const paths = ["/dashboard", "/analytics", "/insights", "/groups", "/subscribe", "/donate", "/settings"];
     const run = () => paths.forEach((path) => router.prefetch(path));
     const idle = window.requestIdleCallback?.(run, { timeout: 2000 });
     if (idle === undefined) {
@@ -260,11 +265,21 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
       >
         <header className="sticky top-0 z-40 border-b border-white/10 bg-[#101010]/85 backdrop-blur-md">
           <div className="flex items-center gap-2 px-4 py-3 sm:px-6">
+            {pathname !== "/dashboard" && pathname !== "/insights" ? (
+              <button
+                type="button"
+                onClick={() => router.back()}
+                aria-label="Back"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-white/80 transition-all duration-200 active:scale-[0.94] md:hidden"
+              >
+                <ArrowLeft01Icon className="h-5 w-5" />
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open menu"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-transparent text-white/70 transition-colors duration-200 hover:bg-white/5 hover:text-white active:scale-[0.96] md:hidden"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-transparent text-white/70 transition-colors duration-200 hover:bg-white/5 hover:text-white active:scale-[0.96] md:hidden"
             >
               <Menu01Icon className="h-5 w-5" />
             </button>
@@ -282,7 +297,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 pb-28 sm:px-6 sm:py-8 md:pb-8">
           {/* Skeleton only when loading passes 300ms. Children are
               never hidden behind a gate: they mount and show the
               moment they are ready; the skeleton merely stands in
@@ -295,9 +310,9 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
           <PageReadyContext.Provider value={pageReady}>
             <motion.div
               key={pathname}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22, ease: "easeOut" }}
+              initial={{ opacity: 0, x: 28 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
               className={gate ? "hidden" : undefined}
               aria-hidden={gate ? true : undefined}
             >
@@ -306,6 +321,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
           </PageReadyContext.Provider>
         </main>
       </div>
+      <MobileTabBar onNavigate={onNavigate} />
     </div>
   );
 }
