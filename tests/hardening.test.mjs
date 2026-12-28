@@ -416,3 +416,33 @@ test("detect: sitemap hint finds nonstandard signup path", async () => {
     assert.equal(r.destination, "https://example.com/members/register");
   } finally { restore(); }
 });
+
+test("detect: soft-404 site, /sign-up shell rejected, canonical /signup redirect home wins", async () => {
+  const bundles = '<script src="/a.js"></script><script src="/b.js"></script><script src="/c.js"></script>';
+  const softShell = `<html><head></head><body><div id="root"></div>${bundles}</body></html>`;
+  const home = `<html><head><title>PinApp</title></head><body>feed<script src="/home.js"></script>${bundles}</body></html>`;
+  const restore = mockFetch2({
+    "https://example.com/": { html: home },
+    "https://example.com/ss-probe-not-found-9f3k7/": { html: softShell },
+    "https://example.com/signup": { status: 302, location: "https://example.com/" },
+    "https://example.com/sign-up": { html: softShell },
+    "https://example.com/register": { html: softShell },
+  });
+  try {
+    const r = await detectSignupDestination("example.com");
+    assert.equal(r.detected, true);
+    assert.equal(r.destination, "https://example.com/signup");
+  } finally { restore(); }
+});
+
+test("detect: canonical /signup preferred over /sign-up when both real", async () => {
+  const restore = mockFetch2({
+    "https://example.com/": { html: shellHome },
+    "https://example.com/signup": { html: jsShell("Join") },
+    "https://example.com/sign-up": { html: jsShell("Join") },
+  });
+  try {
+    const r = await detectSignupDestination("example.com");
+    assert.equal(r.destination, "https://example.com/signup");
+  } finally { restore(); }
+});

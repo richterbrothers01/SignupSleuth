@@ -490,6 +490,10 @@ const STRONG_SIGNUP_PATH_RE =
 const AUTH_PATH_RE = /\/(auth|accounts|login|log[-_]?in|sign[-_]?in|sso|oauth)(\/|$)/i;
 
 function pathScore(pathname: string): number {
+  // Exact canonical /signup outranks variants (/sign-up, /sign_up)
+  // when both look probable — sites that soft-404 unknown paths
+  // otherwise make every variant look equally real (Pinterest).
+  if (/\/signup(\/|$)/i.test(pathname)) return 58;
   if (STRONG_SIGNUP_PATH_RE.test(pathname)) return 50;
   if (/\/(join|get[-_]?started)(\/|$)/i.test(pathname)) return 42;
   if (/\/auth(\/|$)/i.test(pathname)) return 40;
@@ -653,10 +657,59 @@ export function isVerifiedSignupPage(
 
 type Scored = { candidate: Candidate; score: number; title?: string };
 
+/**
+ * Structural fingerprint of an HTML shell: its script bundle paths.
+ * Soft-404 sites (Pinterest) serve the identical bundle set for every
+ * unknown path with status 200, so /sign-up and /register look like
+ * real pages until compared against a deliberately nonexistent path.
+ * Returns null when there are too few scripts to judge.
+ */
+export function shellFingerprint(html: string | undefined): string | null {
+  if (!html) return null;
+  // First bundles in document order only: bodies are truncated at
+  // different sizes per fetch, so the full set is not comparable.
+  const srcs = [...html.matchAll(/<script[^>]*src\s*=\s*["']([^"']+)["']/gi)]
+    .slice(0, 24)
+    .map((m) => {
+      let path: string;
+      try { path = new URL(m[1], "https://x.invalid").pathname; }
+      catch { path = m[1].split("?")[0]; }
+      // Bundle hashes rotate per deploy/request; compare chunk names.
+      return path.replace(/-[a-f0-9]{8,}(?=\.)/gi, "");
+    })
+    .sort();
+  return srcs.length >= 3 ? srcs.join("|") : null;
+}
+
+/** True when two shells share >=80% of the smaller bundle set. */
+export function sameShellFingerprint(a: string | null, b: string | null): boolean {
+  if (!a || !b) return false;
+  const setA = new Set(a.split("|"));
+  const setB = new Set(b.split("|"));
+  let shared = 0;
+  for (const x of setA) if (setB.has(x)) shared++;
+  return shared >= 3 && shared / Math.min(setA.size, setB.size) >= 0.8;
+}
+
+/** Fingerprint of the site's soft-404 shell, or null if it 404s properly. */
+async function soft404Fingerprint(homeUrl: URL): Promise<string | null> {
+  try {
+    const probe = await checkDestination(
+      new URL("/ss-probe-not-found-9f3k7/", homeUrl.origin).toString(),
+      { timeoutMs: 4000, maxBodyBytes: 96 * 1024 }
+    );
+    if (!probe.ok) return null;
+    return shellFingerprint(probe.html);
+  } catch {
+    return null;
+  }
+}
+
 async function scoreCandidate(
   candidate: Candidate,
   homepageHtml: string | undefined,
-  homepageUrl: URL
+  homepageUrl: URL,
+  soft404Fp?: string | null
 ): Promise<Scored> {
   const check = await checkDestination(candidate.url, {
     timeoutMs: 6000,
@@ -683,7 +736,8 @@ async function scoreCandidate(
 
   if (finalUrl) {
     const fp = finalUrl.pathname;
-    if (STRONG_SIGNUP_PATH_RE.test(fp)) score += 24;
+    if (/\/signup(\/|$)/i.test(fp)) score += 32; // canonical exact
+    else if (STRONG_SIGNUP_PATH_RE.test(fp)) score += 24;
     else if (/\/auth(\/|$)/i.test(fp)) score += 16;
     else if (AUTH_PATH_RE.test(fp)) {
       // Redirected to login: counts if it remembers the signup intent
@@ -691,36 +745,89 @@ async function scoreCandidate(
       const next = finalUrl.searchParams.get("next") ?? finalUrl.searchParams.get("continue") ?? "";
       score += /sign[-_]?up|register|join/i.test(next) ? 4 : -6;
     }
-    if (fp === "/" || fp === "") score -= 60; // bounced home: not a signup page
+    if (fp === "/" || fp === "") {
+      // Bounced home: normally not a signup page. Exception: exact
+      // canonical /signup on a soft-404 site — unknown paths get a
+      // 200 shell there, so /signup specifically redirecting home
+      // means the route is recognised (signup modal on the homepage,
+      // e.g. Pinterest), while /sign-up's 200 is just the soft-404.
+      let candidatePath = "";
+      try { candidatePath = new URL(candidate.url).pathname; } catch { /* ignore */ }
+      score -= soft404Fp && /^\/signup\/?$/i.test(candidatePath) ? 5 : 60;
+    }
     // e.g. instagram.com/register is a user profile, title "Name (@register)".
     const seg = fp.replace(/\//g, "");
     if (seg && check.title?.includes(`(@${seg})`)) score -= 80;
   }
+  // Canonical /signup redirecting home on a soft-404 site is a
+  // recognised modal route (see bounce-home exception): exempt it
+  // from both shell rejects below, its body IS the homepage.
+  let candidatePath = "";
+  try { candidatePath = new URL(candidate.url).pathname; } catch { /* ignore */ }
+  const recognisedCanonical = Boolean(
+    soft404Fp && /^\/signup\/?$/i.test(candidatePath) &&
+    finalUrl && (finalUrl.pathname === "/" || finalUrl.pathname === "")
+  );
   if (check.html) {
-    if (isSameShell(check.html, homepageHtml) && candidate.kind === "probe") {
+    if (isSameShell(check.html, homepageHtml) && candidate.kind === "probe" && !recognisedCanonical) {
       return { candidate, score: -100 }; // SPA fallback shell
     }
+    // Soft-404 shell: identical bundle set to a nonexistent path and
+    // no signup signals of its own. Applies to probes and weak route
+    // strings (inline/script) — only real anchors/buttons/forms and
+    // sitemap entries are exempt, the site itself pointed at those.
+    if (
+      ["probe", "inline-route", "script-route"].includes(candidate.kind) &&
+      !recognisedCanonical &&
+      soft404Fp &&
+      sameShellFingerprint(shellFingerprint(check.html), soft404Fp) &&
+      signupHtmlSignals(check.html) === 0
+    ) {
+      return { candidate, score: -100 };
+    }
     if (homepageHtml && !isSameShell(check.html, homepageHtml)) score += 14;
-    score += signupHtmlSignals(check.html);
+    const signals = signupHtmlSignals(check.html);
+    score += signals;
+    // Soft-404 site + zero-signal non-canonical probe variant: the
+    // 200 proves nothing (unknown paths also 200, bundle sets vary
+    // enough to dodge fingerprinting). Penalise below accept so a
+    // recognised canonical /signup wins, else honest homepage
+    // fallback beats a guessed /sign-up. /auth exempt: many real
+    // JS auth pages live there with no static signals.
+    if (
+      soft404Fp && candidate.kind === "probe" && !recognisedCanonical &&
+      signals === 0 && check.ok &&
+      /^\/(sign-up|sign_up|register|registration|create-account|join|get-started|start|onboarding|accounts\/emailsignup)\/?$/i.test(candidatePath)
+    ) score -= 45;
   }
   void homepageUrl;
   return { candidate, score, title: check.title };
 }
 
+// Score first; exact canonical /signup wins ties over variants.
+function compareScored(a: Scored, b: Scored): number {
+  const canonical = (s: Scored) => {
+    try { return /^\/signup\/?$/i.test(new URL(s.candidate.url).pathname) ? 1 : 0; }
+    catch { return 0; }
+  };
+  return b.score - a.score || canonical(b) - canonical(a);
+}
+
 async function evaluate(
   candidates: Candidate[],
   homepageHtml: string | undefined,
-  homepageUrl: URL
+  homepageUrl: URL,
+  soft404Fp?: string | null
 ): Promise<Scored[]> {
   const scored: Scored[] = [];
   for (let i = 0; i < candidates.length; i += 8) {
     scored.push(
       ...(await Promise.all(
-        candidates.slice(i, i + 8).map((c) => scoreCandidate(c, homepageHtml, homepageUrl))
+        candidates.slice(i, i + 8).map((c) => scoreCandidate(c, homepageHtml, homepageUrl, soft404Fp))
       ))
     );
   }
-  return scored.sort((a, b) => b.score - a.score);
+  return scored.sort(compareScored);
 }
 
 /** Sitemap + robots hints: URLs the site itself publishes. */
@@ -859,7 +966,7 @@ export async function detectSignupDestination(
   });
   if (!home.ok) {
     if (/did not load|did not answer|could not be reached/.test(home.error)) {
-      const probed = await evaluate(probeCandidates(url), undefined, url);
+      const probed = await evaluate(probeCandidates(url), undefined, url, await soft404Fingerprint(url));
       const best = probed[0];
       if (best && best.score >= 64) {
         return { ok: true, destination: best.candidate.url, detected: true, title: best.title };
@@ -879,7 +986,8 @@ export async function detectSignupDestination(
   const ACCEPT = 64;
   const startedAt = Date.now();
   let evidence = extractCandidates(home.html ?? "", homeUrl);
-  let scored = evidence.length ? await evaluate(evidence, home.html, homeUrl) : [];
+  const soft404Fp = await soft404Fingerprint(homeUrl);
+  let scored = evidence.length ? await evaluate(evidence, home.html, homeUrl, soft404Fp) : [];
   let best = scored[0];
 
   if ((!best || best.score < 88) && Date.now() - startedAt < 9000) {
@@ -891,8 +999,8 @@ export async function detectSignupDestination(
       (c) => !evidence.some((e) => e.url.replace(/\/$/, "") === c.url.replace(/\/$/, ""))
     );
     if (extra.length) {
-      scored = [...scored, ...(await evaluate(extra, home.html, homeUrl))]
-        .sort((a, b) => b.score - a.score);
+      scored = [...scored, ...(await evaluate(extra, home.html, homeUrl, soft404Fp))]
+        .sort(compareScored);
       best = scored[0];
       evidence = [...evidence, ...extra];
     }
@@ -902,8 +1010,8 @@ export async function detectSignupDestination(
     const probes = probeCandidates(homeUrl).filter(
       (c) => !evidence.some((e) => e.url.replace(/\/$/, "") === c.url.replace(/\/$/, ""))
     );
-    scored = [...scored, ...(await evaluate(probes, home.html, homeUrl))]
-      .sort((a, b) => b.score - a.score);
+    scored = [...scored, ...(await evaluate(probes, home.html, homeUrl, soft404Fp))]
+      .sort(compareScored);
     best = scored[0];
   }
 
