@@ -340,3 +340,79 @@ test("oauth attribution: returning sign-in never counts, code cleared", () => {
     "ignore"
   );
 });
+
+// --- General detection: JS shells, bot-blocks, redirects, evidence ---
+function mockFetch2(pages) {
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("cloudflare-dns.com")) {
+      return new Response(JSON.stringify({ Answer: [] }), { headers: { "content-type": "application/dns-json" } });
+    }
+    const page = pages[u];
+    if (!page) return new Response("not found", { status: 404, headers: { "content-type": "text/html" } });
+    return new Response(page.html ?? "<html><head><title>T</title></head></html>", {
+      status: page.status ?? 200,
+      headers: { "content-type": page.contentType ?? "text/html", ...(page.location ? { location: page.location } : {}) },
+    });
+  };
+  return () => { globalThis.fetch = orig; };
+}
+const shellHome = '<html><head><title>App</title></head><body><div id="root">loading</div><script src="/app.js"></script></body></html>';
+const jsShell = (t) => `<html><head><title>${t}</title></head><body><div id="root"></div><script src="/chunk-signup.js"></script></body></html>`;
+
+test("detect: JS-rendered /auth shell (no form) counts", async () => {
+  const restore = mockFetch2({ "https://example.com/": { html: shellHome }, "https://example.com/auth": { html: jsShell("App") } });
+  try {
+    const r = await detectSignupDestination("example.com");
+    assert.equal(r.detected, true);
+    assert.equal(r.destination, "https://example.com/auth");
+  } finally { restore(); }
+});
+
+test("detect: bot-blocked strong signup path is probable", async () => {
+  const restore = mockFetch2({ "https://example.com/": { html: shellHome }, "https://example.com/signup": { status: 403, html: "<html><title>Just a moment</title></html>" } });
+  try {
+    const r = await detectSignupDestination("example.com");
+    assert.equal(r.detected, true);
+    assert.equal(r.destination, "https://example.com/signup");
+  } finally { restore(); }
+});
+
+test("detect: /signup redirecting to external auth signup counts", async () => {
+  const restore = mockFetch2({
+    "https://example.com/": { html: shellHome },
+    "https://example.com/signup": { status: 302, location: "https://accounts.google.com/lifecycle/steps/signup/start" },
+    "https://accounts.google.com/lifecycle/steps/signup/start": { html: jsShell("Create your account") },
+  });
+  try {
+    const r = await detectSignupDestination("example.com");
+    assert.equal(r.detected, true);
+    assert.equal(r.destination, "https://example.com/signup");
+  } finally { restore(); }
+});
+
+test("detect: get-started anchor wording wins over probes", async () => {
+  const restore = mockFetch2({
+    "https://example.com/": { html: '<html><head><title>App</title></head><body><a href="/welcome">Start free trial</a></body></html>' },
+    "https://example.com/welcome": { html: jsShell("Welcome") },
+  });
+  try {
+    const r = await detectSignupDestination("example.com");
+    assert.equal(r.detected, true);
+    assert.equal(r.destination, "https://example.com/welcome");
+  } finally { restore(); }
+});
+
+test("detect: sitemap hint finds nonstandard signup path", async () => {
+  const restore = mockFetch2({
+    "https://example.com/": { html: shellHome },
+    "https://example.com/sitemap.xml": { html: "<urlset><url><loc>https://example.com/members/register</loc></url></urlset>", contentType: "application/xml" },
+    "https://example.com/members/register": { html: jsShell("Join") },
+  });
+  try {
+    const r = await detectSignupDestination("example.com");
+    assert.equal(r.detected, true);
+    assert.equal(r.destination, "https://example.com/members/register");
+  } finally { restore(); }
+});

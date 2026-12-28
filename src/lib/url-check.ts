@@ -32,8 +32,8 @@
  */
 
 export type UrlCheckResult =
-  | { ok: true; title?: string; finalUrl?: string; html?: string }
-  | { ok: false; error: string };
+  | { ok: true; title?: string; finalUrl?: string; html?: string; status?: number }
+  | { ok: false; error: string; status?: number; finalUrl?: string; html?: string; title?: string };
 
 /** User types a domain only ("yoursite.com"); https:// is automatic.
  *  A pasted full URL keeps its scheme/path. */
@@ -45,7 +45,7 @@ export function normalizeDestinationInput(raw: string): string {
 }
 
 const SIGNUP_PATH_RE =
-  /\/(sign[-_]?up|register|registration|join|get[-_]?started|create[-_]?account|auth\/sign[-_]?up)(\/|$)/i;
+  /\/(sign[-_]?up|emailsignup|register|registration|join|get[-_]?started|create[-_]?account|new[-_]?account|auth)(\/|$)/i;
 
 export function isSignupPath(pathname: string): boolean {
   return SIGNUP_PATH_RE.test(pathname);
@@ -256,8 +256,16 @@ async function readHead(
  * literals skip this (already judged literally). DoH failure returns
  * null (proceed): a resolver outage must not block all link creation.
  */
+const dnsCache = new Map<string, { at: number; priv: boolean }>();
 async function dnsResolvesPrivate(hostname: string): Promise<boolean> {
   const h = hostname.toLowerCase().replace(/\.$/, "");
+  const cached = dnsCache.get(h);
+  if (cached && Date.now() - cached.at < 60_000) return cached.priv;
+  const priv = await dnsResolvesPrivateUncached(h);
+  dnsCache.set(h, { at: Date.now(), priv });
+  return priv;
+}
+async function dnsResolvesPrivateUncached(h: string): Promise<boolean> {
   if (h.includes(":") || /^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return false;
   try {
     const answers: string[] = [];
@@ -320,7 +328,7 @@ function cookieHeader(jar: CookieJar, hostname: string): string | null {
 
 export async function checkDestination(
   raw: string,
-  opts: { timeoutMs?: number; maxBodyBytes?: number } = {}
+  opts: { timeoutMs?: number; maxBodyBytes?: number; allowNonHtml?: boolean } = {}
 ): Promise<UrlCheckResult> {
   let url: URL;
   try {
@@ -353,8 +361,9 @@ export async function checkDestination(
         signal: AbortSignal.timeout(remaining),
         headers: {
           "User-Agent":
-            "Mozilla/5.0 (compatible; SignupSleuth/1.0; +https://signupsleuth.vercel.app)",
-          Accept: "text/html,application/xhtml+xml",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "en-US,en;q=0.9",
           ...(cookieHeader(jar, current.hostname)
             ? { Cookie: cookieHeader(jar, current.hostname) as string }
             : {}),
@@ -399,18 +408,24 @@ export async function checkDestination(
     break;
   }
 
-  if (!res.ok) {
-    return { ok: false, error: `That page did not load (${res.status}).` };
-  }
-  const contentType = res.headers.get("content-type") ?? "";
-  if (!contentType.includes("text/html")) {
-    return { ok: false, error: "That address is not a web page." };
-  }
-
   const head = await readHead(res.body, opts.maxBodyBytes);
   const match = head.match(/<title[^>]*>([^<]*)<\/title>/i);
   const title = match ? decodeTitle(match[1]) : undefined;
-  return { ok: true, title: title || undefined, finalUrl: current.toString(), html: head };
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: `That page did not load (${res.status}).`,
+      status: res.status,
+      finalUrl: current.toString(),
+      html: head,
+      title: title || undefined,
+    };
+  }
+  const contentType = res.headers.get("content-type") ?? "";
+  if (!opts.allowNonHtml && !contentType.includes("text/html")) {
+    return { ok: false, error: "That address is not a web page.", status: res.status, finalUrl: current.toString(), html: head };
+  }
+  return { ok: true, title: title || undefined, finalUrl: current.toString(), html: head, status: res.status };
 }
 
 export type SignupDetectResult =
@@ -430,43 +445,149 @@ const SIGNUP_PROBE_PATHS = [
   "/join",
   "/get-started",
   "/auth/signup",
+  "/auth",
+  "/accounts/emailsignup/",
+  "/create-account",
+  "/registration",
+  "/users/sign_up",
+  "/account/register",
+  "/auth/register",
+  "/sign_up",
+  "/start",
+  "/onboarding",
 ];
+
+const SECOND_LEVEL_TLDS = new Set([
+  "co.uk", "org.uk", "ac.uk", "com.au", "net.au", "co.nz", "co.in",
+  "com.br", "co.jp", "co.kr", "com.mx", "co.za", "com.sg", "com.hk",
+]);
+
+const PUBLIC_SUFFIXES = new Set([
+  "vercel.app", "workers.dev", "pages.dev", "github.io", "gitlab.io",
+  "netlify.app", "web.app", "firebaseapp.com", "herokuapp.com",
+  "onrender.com", "railway.app", "fly.dev", "blogspot.com",
+  "wordpress.com", "substack.com", "notion.site", "framer.website",
+  "webflow.io", "bubbleapps.io", "glitch.me", "replit.app", "repl.co",
+  "surge.sh", "deta.app", "streamlit.app", "hf.space",
+]);
 
 function rootDomain(hostname: string): string {
   const parts = hostname.toLowerCase().split(".").filter(Boolean);
-  return parts.length <= 2 ? parts.join(".") : parts.slice(-2).join(".");
+  if (parts.length <= 2) return parts.join(".");
+  const lastTwo = parts.slice(-2).join(".");
+  // Hosted-platform suffixes: xforgegit.vercel.app is its own site,
+  // NOT part of vercel.app (accounts.vercel.app is Vercel's, not theirs).
+  return SECOND_LEVEL_TLDS.has(lastTwo) || PUBLIC_SUFFIXES.has(lastTwo)
+    ? parts.slice(-3).join(".")
+    : lastTwo;
 }
 
-/** Signup-looking anchor hrefs from homepage HTML, best first.
- *  Same root domain only, so a random external link never wins. */
-export function findSignupAnchors(html: string, base: URL): string[] {
-  const scored: Array<{ url: string; score: number }> = [];
-  const anchorRe = /<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = anchorRe.exec(html)) !== null) {
-    const href = m[1].replace(/&amp;/g, "&").trim();
-    if (!href || href.startsWith("#") || /^(mailto|tel|javascript):/i.test(href))
-      continue;
-    let url: URL;
-    try {
-      url = new URL(href, base);
-    } catch {
-      continue;
-    }
-    if (url.protocol !== "https:" && url.protocol !== "http:") continue;
-    if (rootDomain(url.hostname) !== rootDomain(base.hostname)) continue;
-    const text = m[2].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
-    let score = 0;
-    if (isSignupPath(url.pathname)) score += 50;
-    if (/\b(sign up|signup|register|create (an )?account|get started|join (now|free)?|start free|try free)\b/.test(text))
-      score += 40;
-    if (score === 0) continue;
-    if (/login|sign[- ]?in/.test(url.pathname) && !isSignupPath(url.pathname))
-      continue;
-    scored.push({ url: url.toString(), score });
+const SIGNUP_TEXT_RE =
+  /\b(sign[ -]?up|signup|register|registration|create (an |your |free )?account|open (an )?account|join( now| free| us| today)?|get started|start( free| now| today| your)?|try( it)? free|free trial|become a member|create free)\b/i;
+const LOGIN_TEXT_RE = /\b(log[ -]?in|sign[ -]?in|continue|my account|dashboard)\b/i;
+const STRONG_SIGNUP_PATH_RE =
+  /\/(sign[-_]?up|emailsignup|register|registration|create[-_]?account|new[-_]?account)(\/|$)/i;
+const AUTH_PATH_RE = /\/(auth|accounts|login|log[-_]?in|sign[-_]?in|sso|oauth)(\/|$)/i;
+
+function pathScore(pathname: string): number {
+  if (STRONG_SIGNUP_PATH_RE.test(pathname)) return 50;
+  if (/\/(join|get[-_]?started)(\/|$)/i.test(pathname)) return 42;
+  if (/\/auth(\/|$)/i.test(pathname)) return 40;
+  if (/\/(onboarding|start|welcome)(\/|$)/i.test(pathname)) return 24;
+  if (AUTH_PATH_RE.test(pathname)) return 22;
+  return 0;
+}
+
+type Candidate = { url: string; base: number; kind: string };
+
+function addCandidate(
+  map: Map<string, Candidate>,
+  rawUrl: string,
+  base: URL,
+  score: number,
+  kind: string,
+  allowExternal = false
+): void {
+  let url: URL;
+  try {
+    url = new URL(rawUrl.replace(/&amp;/g, "&").trim(), base);
+  } catch {
+    return;
   }
-  scored.sort((a, b) => b.score - a.score);
-  return [...new Set(scored.map((s) => s.url))].slice(0, 5);
+  if (url.protocol !== "https:" && url.protocol !== "http:") return;
+  if (/\.(png|jpe?g|gif|svg|css|js|ico|woff2?|pdf|zip|mp4)(\?|$)/i.test(url.pathname)) return;
+  const sameRoot = rootDomain(url.hostname) === rootDomain(base.hostname);
+  if (!sameRoot && !allowExternal) {
+    // External only for recognisable auth hosts (accounts.google.com,
+    // *.auth0.com, clerk.accounts.dev, app providers) with a signup path.
+    const authHost = /(^|\.)(auth|accounts|login|signup|sso)\./i.test(url.hostname) ||
+      /\.(auth0|clerk|supabase|firebaseapp)\./i.test(url.hostname);
+    if (!authHost || pathScore(url.pathname) < 40) return;
+  }
+  url.hash = "";
+  // Strip tracking params that only fragment identity.
+  for (const k of [...url.searchParams.keys()]) {
+    if (/^(utm_|ref$|source$|fbclid|gclid)/i.test(k)) url.searchParams.delete(k);
+  }
+  const key = url.toString().replace(/\/$/, "");
+  const prev = map.get(key);
+  if (!prev || score > prev.base) map.set(key, { url: url.toString(), base: score, kind });
+}
+
+/** Signup-looking links/buttons/forms/meta-refresh from homepage HTML. */
+export function extractCandidates(html: string, base: URL): Candidate[] {
+  const map = new Map<string, Candidate>();
+  const consider = (href: string, label: string, kind: string) => {
+    if (!href || href.startsWith("#") || /^(mailto|tel|javascript|data):/i.test(href)) return;
+    let pathname = "";
+    try { pathname = new URL(href, base).pathname; } catch { return; }
+    const ps = pathScore(pathname);
+    let score = ps;
+    if (SIGNUP_TEXT_RE.test(label)) score = Math.max(score, 55) + (ps ? 10 : 0);
+    else if (LOGIN_TEXT_RE.test(label) || AUTH_PATH_RE.test(pathname)) score = Math.max(score, 26);
+    if (score === 0) return;
+    addCandidate(map, href, base, score, kind);
+  };
+
+  let m: RegExpExecArray | null;
+  const anchorRe = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+  while ((m = anchorRe.exec(html)) !== null) {
+    const attrs = m[1];
+    const href = attrs.match(/href\s*=\s*["']([^"']+)["']/i)?.[1];
+    if (!href) continue;
+    const label = [
+      m[2].replace(/<[^>]*>/g, " "),
+      attrs.match(/aria-label\s*=\s*["']([^"']+)["']/i)?.[1] ?? "",
+      attrs.match(/title\s*=\s*["']([^"']+)["']/i)?.[1] ?? "",
+    ].join(" ");
+    consider(href, label, "anchor");
+  }
+  // Buttons / forms / clickable elements carrying a destination.
+  const attrRe = /<(?:button|form|div|span|input)\b[^>]*(?:data-href|data-url|formaction|action)\s*=\s*["']([^"']+)["'][^>]*>([\s\S]{0,200}?)(?:<\/\w+>|$)/gi;
+  while ((m = attrRe.exec(html)) !== null) {
+    consider(m[1], m[2].replace(/<[^>]*>/g, " "), "button/form");
+  }
+  const onclickRe = /onclick\s*=\s*["'][^"']*(?:location(?:\.href)?\s*=|location\.assign\(|window\.open\()\s*["']([^"']+)["']/gi;
+  while ((m = onclickRe.exec(html)) !== null) consider(m[1], "sign up", "onclick");
+  // Meta refresh.
+  const metaRe = /<meta[^>]*http-equiv\s*=\s*["']refresh["'][^>]*content\s*=\s*["'][^"']*url=([^"';]+)/gi;
+  while ((m = metaRe.exec(html)) !== null) consider(m[1], "sign up", "meta-refresh");
+  // Quoted route strings in inline scripts / RSC payloads (SPA shells
+  // often contain "/auth" even when no anchor is server-rendered).
+  const routeRe = /["'`](\/(?:[a-z0-9_-]+\/){0,2}(?:sign[-_]?up|emailsignup|register|registration|create[-_]?account|join|get[-_]?started|auth|onboarding)[a-z0-9_/-]*)["'`]/gi;
+  while ((m = routeRe.exec(html)) !== null) {
+    if (/\.(js|css|png|svg)/i.test(m[1])) continue;
+    addCandidate(map, m[1], base, Math.max(pathScore(m[1]), 30), "inline-route");
+  }
+  return [...map.values()].sort((a, b) => b.base - a.base).slice(0, 12);
+}
+
+/** Back-compat export: signup anchor URLs, best first. */
+export function findSignupAnchors(html: string, base: URL): string[] {
+  return extractCandidates(html, base)
+    .filter((c) => c.kind === "anchor")
+    .map((c) => c.url)
+    .slice(0, 5);
 }
 
 /**
@@ -487,94 +608,209 @@ const OWN_HOST_MIRRORS: Record<string, string> = {
 function normalizeHtml(html: string): string {
   return html
     .toLowerCase()
-    // SPA shells often differ per route only in canonical/og URLs.
     .replace(/https?:\/\/[^\s"'<>]+/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }
 
+function isSameShell(html: string, homepageHtml?: string): boolean {
+  if (!homepageHtml) return false;
+  // Clearly different sizes (both fully read) cannot be the same shell.
+  const a = normalizeHtml(html.slice(0, 262144));
+  const b = normalizeHtml(homepageHtml.slice(0, 262144));
+  return a === b;
+}
+
 /**
- * Is this probed page really a signup page, or an SPA fallback shell?
- * Many SPAs answer 200 with the identical homepage shell for every
- * path (xforgegit.vercel.app/signup is byte-identical to its
- * homepage and has no signup at all), so a 200 alone proves
- * nothing. A probed page counts only if its static HTML differs
- * from the homepage AND carries real signup signals: a password /
- * new-password field, a signup form action, or an email field /
- * form alongside sign-up / register / create-account wording.
- * Anchor-linked signup pages are not judged here — the site itself
- * links there, which is evidence a client-rendered route is real.
+ * Static signup signals in HTML. Modern signup pages are usually
+ * JS-rendered with NO form in the static HTML (Instagram, YouTube,
+ * LearnMate all serve shells), so absence of these signals must NOT
+ * reject a page — they only add confidence. The one hard reject is
+ * the SPA fallback: byte-identical shell to the homepage for every
+ * path (xforgegit.vercel.app/signup).
  */
+export function signupHtmlSignals(html: string | undefined): number {
+  if (!html) return 0;
+  const h = html.toLowerCase();
+  const title = h.match(/<title[^>]*>([^<]*)<\/title>/)?.[1] ?? "";
+  let score = 0;
+  if (/<input[^>]*type\s*=\s*["']?password/.test(h) || /autocomplete\s*=\s*["']new-password/.test(h)) score += 30;
+  else if (/<input[^>]*type\s*=\s*["']?email/.test(h)) score += 18;
+  if (/<form[^>]*action\s*=\s*["'][^"']*(sign[-_]?up|register|join|auth)/.test(h)) score += 20;
+  if (/\b(sign[ -]?up|register|create (an |your )?account)\b/.test(title)) score += 18;
+  else if (SIGNUP_TEXT_RE.test(h)) score += 8;
+  return score;
+}
+
 export function isVerifiedSignupPage(
   html: string | undefined,
   homepageHtml?: string
 ): boolean {
   if (!html) return false;
-  if (homepageHtml && normalizeHtml(html) === normalizeHtml(homepageHtml)) {
-    return false; // SPA fallback: same shell as the homepage.
-  }
-  const h = html.toLowerCase();
-  const title = h.match(/<title[^>]*>([^<]*)<\/title>/)?.[1] ?? "";
-  const signupWording =
-    /\b(sign[ -]?up|register|registration|create (an |your )?account|join (now|free|us)|get started)\b/.test(h);
-  const hasPassword =
-    /<input[^>]*type\s*=\s*["']?password/.test(h) ||
-    /autocomplete\s*=\s*["']new-password/.test(h);
-  const hasEmail = /<input[^>]*type\s*=\s*["']?email/.test(h);
-  const hasForm = /<form[\s>]/.test(h);
-  const formActionSignup =
-    /<form[^>]*action\s*=\s*["'][^"']*(sign[-_]?up|register|join)/.test(h);
-  const titleSignup =
-    /\b(sign[ -]?up|register|create (an |your )?account|join)\b/.test(title);
-
-  if (hasPassword || formActionSignup) return true;
-  if (hasEmail && signupWording) return true;
-  if (titleSignup && (hasForm || hasEmail)) return true;
-  return false;
+  if (isSameShell(html, homepageHtml)) return false;
+  return signupHtmlSignals(html) > 0;
 }
 
-/** Probe common signup paths on an origin. Every probe failure
- *  (404, timeout, unreachable, unverified SPA shell) is ignored — a
- *  missing /register must never reject a site whose homepage or
- *  /signup loads, and a 200 shell must never count as found. */
-async function probeSignupPaths(
-  origin: string,
-  exclude: Set<string> = new Set(),
-  homepageHtml?: string
-): Promise<{ destination: string; title?: string } | null> {
-  for (const path of SIGNUP_PROBE_PATHS) {
-    const candidate = new URL(path, origin).toString();
-    if (exclude.has(candidate)) continue;
-    const check = await checkDestination(candidate, {
-      timeoutMs: 4000,
-      maxBodyBytes: 256 * 1024,
-    });
-    if (
-      check.ok &&
-      check.finalUrl &&
-      isSignupPath(new URL(check.finalUrl).pathname) &&
-      isVerifiedSignupPage(check.html, homepageHtml)
-    ) {
-      return { destination: candidate, title: check.title };
-    }
+type Scored = { candidate: Candidate; score: number; title?: string };
+
+async function scoreCandidate(
+  candidate: Candidate,
+  homepageHtml: string | undefined,
+  homepageUrl: URL
+): Promise<Scored> {
+  const check = await checkDestination(candidate.url, {
+    timeoutMs: 6000,
+    maxBodyBytes: 96 * 1024,
+  });
+  let score = candidate.base;
+  try {
+    if (/^(auth|accounts|login)\./i.test(new URL(candidate.url).hostname)) score += 10;
+  } catch { /* ignore */ }
+  const finalUrl = check.finalUrl ? new URL(check.finalUrl) : null;
+  const status = check.status;
+
+  if (status === 404 || status === 410) return { candidate, score: -100 };
+  if (check.ok) score += 20;
+  else if (status === 401 || status === 403 || status === 429) {
+    // Bot-blocked: a strong signup path that a WAF guards is still
+    // almost certainly the real signup page for human visitors.
+    score += candidate.base >= 40 ? 14 : 0;
+  } else if (!check.finalUrl) {
+    // Timeout / unreachable: only trust evidence-based candidates.
+    score += candidate.kind === "anchor" ? 6 : -30;
+    return { candidate, score };
   }
-  return null;
+
+  if (finalUrl) {
+    const fp = finalUrl.pathname;
+    if (STRONG_SIGNUP_PATH_RE.test(fp)) score += 24;
+    else if (/\/auth(\/|$)/i.test(fp)) score += 16;
+    else if (AUTH_PATH_RE.test(fp)) {
+      // Redirected to login: counts if it remembers the signup intent
+      // (?next=/signup) or the candidate itself was a signup path.
+      const next = finalUrl.searchParams.get("next") ?? finalUrl.searchParams.get("continue") ?? "";
+      score += /sign[-_]?up|register|join/i.test(next) ? 4 : -6;
+    }
+    if (fp === "/" || fp === "") score -= 60; // bounced home: not a signup page
+    // e.g. instagram.com/register is a user profile, title "Name (@register)".
+    const seg = fp.replace(/\//g, "");
+    if (seg && check.title?.includes(`(@${seg})`)) score -= 80;
+  }
+  if (check.html) {
+    if (isSameShell(check.html, homepageHtml) && candidate.kind === "probe") {
+      return { candidate, score: -100 }; // SPA fallback shell
+    }
+    if (homepageHtml && !isSameShell(check.html, homepageHtml)) score += 14;
+    score += signupHtmlSignals(check.html);
+  }
+  void homepageUrl;
+  return { candidate, score, title: check.title };
+}
+
+async function evaluate(
+  candidates: Candidate[],
+  homepageHtml: string | undefined,
+  homepageUrl: URL
+): Promise<Scored[]> {
+  const scored: Scored[] = [];
+  for (let i = 0; i < candidates.length; i += 8) {
+    scored.push(
+      ...(await Promise.all(
+        candidates.slice(i, i + 8).map((c) => scoreCandidate(c, homepageHtml, homepageUrl))
+      ))
+    );
+  }
+  return scored.sort((a, b) => b.score - a.score);
+}
+
+/** Sitemap + robots hints: URLs the site itself publishes. */
+async function sitemapCandidates(homeUrl: URL): Promise<Candidate[]> {
+  const map = new Map<string, Candidate>();
+  const urlsToTry = [new URL("/sitemap.xml", homeUrl).toString()];
+  try {
+    const robots = await checkDestination(new URL("/robots.txt", homeUrl).toString(), {
+      timeoutMs: 3000, maxBodyBytes: 32 * 1024, allowNonHtml: true,
+    });
+    if (robots.ok && robots.html) {
+      for (const m of robots.html.matchAll(/^sitemap:\s*(\S+)/gim)) {
+        if (urlsToTry.length < 3) urlsToTry.push(m[1]);
+      }
+    }
+  } catch { /* hints only */ }
+  for (const u of [...new Set(urlsToTry)].slice(0, 2)) {
+    try {
+      const sm = await checkDestination(u, {
+        timeoutMs: 4000, maxBodyBytes: 256 * 1024, allowNonHtml: true,
+      });
+      if (!sm.ok || !sm.html) continue;
+      for (const m of sm.html.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)) {
+        let pathname = "";
+        try { pathname = new URL(m[1]).pathname; } catch { continue; }
+        const ps = pathScore(pathname);
+        if (ps >= 24) addCandidate(map, m[1], homeUrl, ps + 6, "sitemap");
+      }
+      if (map.size) break;
+    } catch { /* hints only */ }
+  }
+  return [...map.values()].sort((a, b) => b.base - a.base).slice(0, 5);
+}
+
+/** Scan same-origin JS bundles for route strings (SPA shells). */
+async function scriptRouteCandidates(html: string, homeUrl: URL): Promise<Candidate[]> {
+  const srcs = [...html.matchAll(/<script[^>]*src\s*=\s*["']([^"']+\.js[^"']*)["']/gi)]
+    .map((m) => m[1])
+    .filter((src) => {
+      try { return rootDomain(new URL(src, homeUrl).hostname) === rootDomain(homeUrl.hostname); }
+      catch { return false; }
+    });
+  const unique = [...new Set(srcs)].slice(0, 8);
+  if (!unique.length) return [];
+  const map = new Map<string, Candidate>();
+  await Promise.all(unique.map(async (src) => {
+    try {
+      const res = await checkDestination(new URL(src, homeUrl).toString(), {
+        timeoutMs: 4000, maxBodyBytes: 256 * 1024, allowNonHtml: true,
+      });
+      if (!res.ok || !res.html) return;
+      const routeRe = /["'`](\/(?:[a-z0-9_-]+\/){0,2}(?:sign[-_]?up|emailsignup|register|registration|create[-_]?account|join|get[-_]?started|auth|onboarding)[a-z0-9_/-]*)["'`]/gi;
+      let m: RegExpExecArray | null;
+      while ((m = routeRe.exec(res.html)) !== null) {
+        if (/\.(js|css|png|svg)/i.test(m[1]) || m[1].includes("/api/")) continue;
+        addCandidate(map, m[1], homeUrl, Math.max(pathScore(m[1]), 30), "script-route");
+      }
+    } catch { /* hints only */ }
+  }));
+  return [...map.values()].sort((a, b) => b.base - a.base).slice(0, 5);
+}
+
+function probeCandidates(homeUrl: URL): Candidate[] {
+  const list: Candidate[] = SIGNUP_PROBE_PATHS.map((path) => ({
+    url: new URL(path, homeUrl.origin).toString(),
+    base: Math.max(pathScore(path), 24),
+    kind: "probe",
+  }));
+  // Auth subdomains of the registrable root (accounts.spotify.com
+  // style), whatever subdomain the homepage landed on.
+  const host = homeUrl.hostname.toLowerCase();
+  const root = rootDomain(host);
+  if (!/^(auth|accounts|login)\./.test(host) && root.includes(".")) {
+    for (const sub of ["auth", "accounts", "login"]) {
+      list.push({ url: `https://${sub}.${root}/`, base: 34, kind: "probe" });
+    }
+    list.push({ url: `https://accounts.${root}/signup`, base: 44, kind: "probe" });
+    list.push({ url: `https://auth.${root}/signup`, base: 44, kind: "probe" });
+  }
+  return list;
 }
 
 /**
  * Resolve what the user typed to the page people actually sign up on.
- * Domain/root input: fetch the homepage (SSRF-safe checkDestination),
- * follow its signup button if present, else probe common signup
- * paths. Explicit non-root paths are respected as typed. If no
- * signup page is found, the homepage is kept with a warning — the
- * snippet capture is site-wide on our own site, but on customer
- * sites the snippet lives on the signup page, so landing there
- * matters and the user should know.
- *
- * Resilience: anchor/probe failures are always ignored, never a
- * rejection. Even a homepage that fails to load (404, bot-block,
- * timeout) only rejects after the signup probes also fail — if
- * /signup itself loads, that is the destination.
+ * Evidence first (anchors/buttons/forms/meta-refresh/inline routes,
+ * sitemap, JS bundle routes), then parallel probes of common signup
+ * paths + auth subdomains. Candidates are scored; JS-rendered shells,
+ * bot-blocks (401/403/429) and redirects to a signup/auth flow count
+ * as probable. The SPA-fallback identical shell and 404s are the
+ * hard rejects. Explicit non-root paths are respected as typed.
  */
 export async function detectSignupDestination(
   raw: string
@@ -589,9 +825,6 @@ export async function detectSignupDestination(
 
   const explicitPath = url.pathname !== "/" && url.pathname !== "";
 
-  // Own hosts: verify the same path on the mirror deployment (see
-  // OWN_HOST_MIRRORS — self-fetch 404s). Root input lands on our
-  // known /signup route.
   const mirror = OWN_HOST_MIRRORS[url.hostname.toLowerCase()];
   if (mirror) {
     const targetPath = explicitPath ? url.pathname + url.search : "/signup";
@@ -608,10 +841,11 @@ export async function detectSignupDestination(
     };
   }
 
-  // Explicit path (signup page or anything else): respect it.
   if (explicitPath) {
     const check = await checkDestination(normalized);
-    if (!check.ok) return check;
+    if (!check.ok && !(check.status && [401, 403, 429].includes(check.status) && isSignupPath(url.pathname))) {
+      return check;
+    }
     return {
       ok: true,
       destination: normalized,
@@ -621,52 +855,64 @@ export async function detectSignupDestination(
   }
 
   const home = await checkDestination(normalized, {
-    maxBodyBytes: 256 * 1024,
+    maxBodyBytes: 512 * 1024,
   });
   if (!home.ok) {
-    // Homepage did not load from here, but the signup page might
-    // (homepage 404/bot-block/self-fetch quirks). Probe before
-    // rejecting; policy errors (private host, bad scheme) skip
-    // probing and reject as-is.
     if (/did not load|did not answer|could not be reached/.test(home.error)) {
-      const probed = await probeSignupPaths(url.origin);
-      if (probed) {
-        return { ok: true, destination: probed.destination, detected: true, title: probed.title };
+      const probed = await evaluate(probeCandidates(url), undefined, url);
+      const best = probed[0];
+      if (best && best.score >= 64) {
+        return { ok: true, destination: best.candidate.url, detected: true, title: best.title };
+      }
+      // Bot-blocked homepage + strong probe that also blocks: probable.
+      if (home.status && [401, 403, 429].includes(home.status) && best && best.score >= 54) {
+        return { ok: true, destination: best.candidate.url, detected: true, title: best.title };
       }
     }
     return home;
   }
   const homeUrl = new URL(home.finalUrl ?? normalized);
-  // Homepage redirected straight to a signup page: done.
   if (isSignupPath(homeUrl.pathname)) {
-    return {
-      ok: true,
-      destination: homeUrl.toString(),
-      detected: true,
-      title: home.title,
-    };
+    return { ok: true, destination: homeUrl.toString(), detected: true, title: home.title };
   }
 
-  const candidates = findSignupAnchors(home.html ?? "", homeUrl);
-  for (const candidate of candidates) {
-    const check = await checkDestination(candidate, { timeoutMs: 5000 });
-    if (check.ok) {
-      return {
-        ok: true,
-        destination: candidate,
-        detected: true,
-        title: check.title ?? home.title,
-      };
+  const ACCEPT = 64;
+  const startedAt = Date.now();
+  let evidence = extractCandidates(home.html ?? "", homeUrl);
+  let scored = evidence.length ? await evaluate(evidence, home.html, homeUrl) : [];
+  let best = scored[0];
+
+  if ((!best || best.score < 88) && Date.now() - startedAt < 9000) {
+    const [sitemap, scriptRoutes] = await Promise.all([
+      sitemapCandidates(homeUrl),
+      scriptRouteCandidates(home.html ?? "", homeUrl),
+    ]);
+    const extra = [...sitemap, ...scriptRoutes].filter(
+      (c) => !evidence.some((e) => e.url.replace(/\/$/, "") === c.url.replace(/\/$/, ""))
+    );
+    if (extra.length) {
+      scored = [...scored, ...(await evaluate(extra, home.html, homeUrl))]
+        .sort((a, b) => b.score - a.score);
+      best = scored[0];
+      evidence = [...evidence, ...extra];
     }
   }
 
-  const probed = await probeSignupPaths(homeUrl.origin, new Set(candidates), home.html);
-  if (probed) {
+  if ((!best || best.score < 88) && !(best && best.score >= ACCEPT && Date.now() - startedAt > 10000)) {
+    const probes = probeCandidates(homeUrl).filter(
+      (c) => !evidence.some((e) => e.url.replace(/\/$/, "") === c.url.replace(/\/$/, ""))
+    );
+    scored = [...scored, ...(await evaluate(probes, home.html, homeUrl))]
+      .sort((a, b) => b.score - a.score);
+    best = scored[0];
+  }
+
+  if (best && best.score >= ACCEPT) {
     return {
       ok: true,
-      destination: probed.destination,
+      destination: best.candidate.url,
       detected: true,
-      title: probed.title ?? home.title,
+      title: best.title ?? home.title,
     };
   }
 
