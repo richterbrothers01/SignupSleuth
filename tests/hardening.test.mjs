@@ -265,7 +265,7 @@ test("detect: SPA fallback shell on /signup is not a signup page", async () => {
     assert.equal(r.ok, true);
     assert.equal(r.destination, "https://example.com/");
     assert.equal(r.detected, false);
-    assert.match(r.warning, /No signup page found/);
+    assert.match(r.warning, /No separate authorization page found/);
   } finally { restore(); }
 });
 
@@ -445,4 +445,71 @@ test("detect: canonical /signup preferred over /sign-up when both real", async (
     const r = await detectSignupDestination("example.com");
     assert.equal(r.destination, "https://example.com/signup");
   } finally { restore(); }
+});
+
+// --- Site-wide snippet + evidence analyzer (28 Dec 2026) ---
+const { analyzeHomepageAuth, signupHtmlSignals } = await import("../src/lib/url-check.ts");
+import { readFileSync } from "node:fs";
+
+test("analyzer: inline signup form on homepage detected", () => {
+  const a = analyzeHomepageAuth('<html><body><form><input type="email" autocomplete="email"><input type="password" autocomplete="new-password"><button>Create account</button></form></body></html>');
+  assert.equal(a.inlineSignup, true);
+});
+
+test("analyzer: modal trigger button with no href detected", () => {
+  const a = analyzeHomepageAuth('<html><body><button onclick="openModal()">Sign up free</button></body></html>');
+  assert.equal(a.modalTrigger, true);
+  assert.equal(a.inlineSignup, false);
+});
+
+test("analyzer: auth provider fingerprints", () => {
+  const a = analyzeHomepageAuth('<script src="https://clerk.accounts.dev/npm/@clerk/clerk-js"></script><button>Continue with Google</button>');
+  assert.ok(a.providers.includes("Clerk"));
+});
+
+test("analyzer: new-password outscores current-password (login)", () => {
+  const signup = signupHtmlSignals('<input type="password" autocomplete="new-password">');
+  const login = signupHtmlSignals('<input type="password" autocomplete="current-password">');
+  assert.ok(signup > login);
+});
+
+test("detect: modal-only site falls back to main site with exact message", async () => {
+  const restore = mockFetch2({
+    "https://example.com/": { html: '<html><head><title>App</title></head><body><button onclick="m()">Sign up free</button></body></html>' },
+  });
+  try {
+    const r = await detectSignupDestination("example.com");
+    assert.equal(r.ok, true);
+    assert.equal(r.destination, "https://example.com/");
+    assert.equal(r.detected, false);
+    assert.match(r.warning, /No separate authorization page found/);
+    assert.match(r.warning, /redirects to the main site/);
+    assert.match(r.warning, /site-wide/);
+  } finally { restore(); }
+});
+
+test("detect: protected route redirect to auth is evidence", async () => {
+  const restore = mockFetch2({
+    "https://example.com/": { html: shellHome },
+    "https://example.com/dashboard": { status: 302, location: "https://example.com/auth" },
+    "https://example.com/auth": { html: jsShell("Auth") },
+  });
+  try {
+    const r = await detectSignupDestination("example.com");
+    assert.equal(r.detected, true);
+    assert.equal(r.destination, "https://example.com/auth");
+  } finally { restore(); }
+});
+
+test("snippet: site-wide, classifies, never reads input values", () => {
+  const src = readFileSync(new URL("../public/snippet.js", import.meta.url), "utf8");
+  assert.match(src, /SITE-WIDE/);
+  assert.match(src, /new-password/);
+  assert.match(src, /current-password/);
+  assert.match(src, /MutationObserver/);
+  assert.match(src, /XMLHttpRequest/);
+  assert.match(src, /classifyAuth/);
+  // No reading typed values anywhere.
+  assert.doesNotMatch(src, /\.value\b(?!\s*\|\|)/);
+  assert.doesNotMatch(src, /password[^\n]*\.value/);
 });

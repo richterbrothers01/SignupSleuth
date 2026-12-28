@@ -6,8 +6,9 @@ import { cn } from "@/lib/utils";
 import CopyButton from "./CopyButton";
 
 /**
- * "Connect your site": ONE line. Paste the script tag on the signup page
- * and that is the whole setup — the snippet detects the signup itself.
+ * "Connect your site": ONE line, installed site-wide once (root layout).
+ * The snippet detects the signup wherever it happens — signup page,
+ * modal, or inline form.
  *
  * Or hand it to a coding agent: the COPY FOR AI buttons copy a ready
  * prompt for Claude Code / Cursor / v0 / Windsurf / Copilot / Bolt.
@@ -18,14 +19,14 @@ const SCRIPT_TAG =
 
 function agentPrompt(agent: string): string {
   return [
-    `Install SignupSleuth on my signup page (${agent}).`,
+    `Install SignupSleuth site-wide on my site (${agent}).`,
     ``,
-    `Add this one line before </body> on the page where people create an account:`,
+    `Add this one line before </body> in my root layout/template so it loads on every page (site-wide, once):`,
     SCRIPT_TAG,
     ``,
-    `Do not add a hidden field and do not change my signup form — the snippet reads the ss_ref code from the URL, stores it, and reports email signups automatically after the account is created.`,
+    `Do not add a hidden field and do not change my signup form — the snippet reads the ss_ref code from the URL on any landing page, stores it, and detects the signup wherever it happens (signup page, modal, inline form), reporting it automatically after the account is created. Returning logins are never counted.`,
     ``,
-    `Google/Apple sign-up leaves the site and returns straight to the app, so also add the same line on the page users land on after sign-up, and there call SignupSleuth.reportSignupIfNewAccount(user.createdAt) with the account creation time from my auth system. It reports only brand-new accounts, so returning users signing in with Google/Apple (including from the sign-in page) are never counted.`,
+    `Google/Apple sign-up leaves the site and returns straight to the app; the site-wide snippet is already on that landing page, so there call SignupSleuth.reportSignupIfNewAccount(user.createdAt) with the account creation time from my auth system. It reports only brand-new accounts, so returning users signing in with Google/Apple (including from the sign-in page) are never counted.`,
     ``,
     `Then verify: open one of my SignupSleuth short links, check the signup page URL ends with ?ss_ref=<code>, create a test account, and confirm the signup appears in my SignupSleuth dashboard under that post. Tell me exactly which file you changed.`,
   ].join("\n");
@@ -159,7 +160,7 @@ function CodeBlock() {
           <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
         </span>
         <span className="ml-1 font-mono text-[11px] text-white/40">
-          signup page
+          root layout — every page
         </span>
         <span className="ml-auto">
           <CopyButton text={SCRIPT_TAG} />
@@ -206,21 +207,23 @@ export default function ConnectSiteCard() {
     >
       <h2 className="text-lg font-bold tracking-tight">Connect your site</h2>
       <p className="mt-1 text-xs leading-relaxed text-white/50">
-        Paste this one line on your signup page. That&apos;s it —
-        SignupSleuth detects the signup automatically.
+        Paste this one line site-wide, once — in your root layout so it
+        loads on every page. That&apos;s it. SignupSleuth detects the
+        signup wherever it happens: signup page, modal, or inline form.
       </p>
 
       <CodeBlock />
 
       <p className="mt-3 text-xs leading-relaxed text-white/50">
-        A visitor clicks your short link and lands on your signup page with
+        A visitor clicks your short link and lands on your site with
         the link&apos;s code in the address bar, like{" "}
         <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 font-mono text-white/75">
           yoursite.com/signup?ss_ref=brave-482913
         </span>
-        . The script watches the signup form and reports the signup back to
-        SignupSleuth once, after the account is created. That is the whole
-        integration.
+        . The script stores the code on any landing page, watches for the
+        signup wherever it happens, and reports it back once after the
+        account is created. Returning logins are never counted. That is
+        the whole integration.
       </p>
 
       <AgentButtons />

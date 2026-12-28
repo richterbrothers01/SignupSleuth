@@ -141,11 +141,11 @@ export default function RootLayout({
 }>) {
   const body = (
     <>
-      {/* Dogfood: own snippet site-wide in capture-only mode, so any
-          landing page stores ss_ref. It never auto-reports here —
-          reporting is signup-success only (full snippet on /signup). */}
+      {/* Dogfood: own snippet site-wide, exactly like customers
+          install it. Form classification keeps login/dashboard
+          submits from ever counting as signups. */}
       <Script
-        src="https://sign.upsleuth.workers.dev/snippet.js?capture=1"
+        src="https://sign.upsleuth.workers.dev/snippet.js"
         strategy="afterInteractive"
       />
       {children}

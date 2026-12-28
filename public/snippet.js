@@ -1,53 +1,58 @@
 /**
- * SignupSleuth snippet — ONE line. Paste this on your signup page and
- * nothing else:
+ * SignupSleuth snippet — ONE line, installed SITE-WIDE, once:
  *
  *   <script src="https://sign.upsleuth.workers.dev/snippet.js"></script>
  *
- * That is the whole integration. The script saves the ss_ref code from
- * the URL (a visitor who clicked one of your short links lands with
- * ?ss_ref={code}), watches the signup form, and reports the signup to
- * SignupSleuth automatically when the signup succeeds.
+ * Put it in your root layout / template so it loads on every page.
+ * That is the whole integration. Wherever people sign up — a signup
+ * page, a modal, an inline form on the homepage, an SPA route — the
+ * snippet is already there:
  *
- * How success is detected — whichever fires first reports once:
- *   1. The page URL changes away from the signup page (single-page apps).
- *   2. A success message appears on the page ("check your email",
- *      "account created", "welcome", ...).
- *   3. The browser leaves the page (classic form submit) — reported
- *      with sendBeacon, then taken back if the signup page reloads
- *      showing an error, so a failed signup is not counted.
+ *   1. It saves the ss_ref code from the URL on ANY landing page
+ *      (a visitor who clicked one of your short links lands with
+ *      ?ss_ref={code}), and keeps watching SPA route changes.
+ *   2. It classifies forms before arming: new-password fields,
+ *      confirm-password, name+email, terms checkboxes and signup
+ *      wording mean signup; current-password and login wording mean
+ *      login, and a returning login is NEVER counted.
+ *   3. It watches for success however it happens: success message
+ *      appearing (MutationObserver, covers modals), SPA navigation
+ *      away from the auth view, a successful fetch/XHR call to a
+ *      signup/register/auth endpoint, or a classic form navigation
+ *      (sendBeacon, retracted if the page reloads showing an error).
+ *   4. OAuth buttons (Google/Apple/GitHub/...) mark the start; the
+ *      return is only counted for a brand-new account (see
+ *      reportSignupIfNewAccount below).
  *
- * The script never stops, changes or re-sends a form submit. It only
- * watches. With no stored code it silently does nothing.
+ * Privacy: the snippet never reads input values — no passwords, no
+ * emails, nothing typed. It only looks at field types, autocomplete
+ * hints, labels, URLs and response status codes. It never stops,
+ * changes or re-sends a form submit. With no stored code it silently
+ * does nothing. One stored code reports at most one signup.
  *
  * Manual override, only if auto-detect does not fit your site:
  *   SignupSleuth.reportSignup();
  * Call it after a signup succeeds. It is optional, never required.
  *
  * Google/Apple (OAuth) sign-up leaves your site and returns straight
- * to your app, so the signup page never sees success. For OAuth,
- * also install this line on the page users land on after sign-up
- * and call, with the account's creation time from your auth system:
+ * to your app. Because the snippet is site-wide it is already on the
+ * landing page; call there, with the account's creation time:
  *   SignupSleuth.reportSignupIfNewAccount(user.createdAt);
  * It reports only when the account was created in the last
- * 5 minutes, so a returning user signing in with Google/Apple —
- * including from your sign-in page — is never counted as a signup.
- * If the account is older, the stored code is cleared instead.
+ * 5 minutes, so a returning user signing in — including from your
+ * sign-in page — is never counted as a signup.
  */
 (function () {
+  if (window.__signupSleuthLoaded) return;
+  window.__signupSleuthLoaded = true;
+
   var CODE_KEY = "ss_ref";
   var PENDING_KEY = "ss_pending";
-  // Report back to whichever host served this script, so the
-  // workers.dev snippet posts to workers.dev and older vercel.app
-  // installs keep posting to vercel.app (same database either way).
   var ORIGIN = "https://sign.upsleuth.workers.dev";
-  // Capture-only mode (snippet.js?capture=1): store ss_ref from the URL
-  // and do nothing else — no form watching, no auto-report. SignupSleuth
-  // itself loads the snippet this way site-wide so a short link landing
-  // on the homepage (not /signup) still stores the code; the full
-  // snippet on the signup page does the reporting on signup success.
-  // Without this, site-wide auto-detect would false-report on login or
-  // dashboard form submits. Manual reportSignup() still works.
+  // Legacy capture-only mode (snippet.js?capture=1): store ss_ref and
+  // do nothing else. Kept for old installs; new installs are site-wide
+  // full snippet — form classification makes that safe on login and
+  // dashboard pages.
   var CAPTURE_ONLY = false;
   try {
     if (document.currentScript && document.currentScript.src) {
@@ -55,96 +60,44 @@
       ORIGIN = scriptUrl.origin;
       CAPTURE_ONLY = scriptUrl.searchParams.get("capture") === "1";
     }
-  } catch (e) {
-    // Keep the default origin.
-  }
+  } catch (e) { /* keep default origin */ }
   var API_URL = ORIGIN + "/api/signups";
   var RETRACT_URL = ORIGIN + "/api/signups/retract";
 
-  function lsGet(key) {
-    try {
-      return window.localStorage.getItem(key);
-    } catch (e) {
-      return null;
-    }
-  }
-  function lsSet(key, value) {
-    try {
-      window.localStorage.setItem(key, value);
-    } catch (e) {
-      // Storage unavailable (private mode). Attribution just won't persist.
-    }
-  }
-  function lsRemove(key) {
-    try {
-      window.localStorage.removeItem(key);
-    } catch (e) {
-      // Ignore.
-    }
-  }
-  function ssGet(key) {
-    try {
-      return window.sessionStorage.getItem(key);
-    } catch (e) {
-      return null;
-    }
-  }
-  function ssSet(key, value) {
-    try {
-      window.sessionStorage.setItem(key, value);
-    } catch (e) {
-      // Ignore.
-    }
-  }
-  function ssRemove(key) {
-    try {
-      window.sessionStorage.removeItem(key);
-    } catch (e) {
-      // Ignore.
-    }
-  }
+  function lsGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) {} }
+  function lsRemove(k) { try { window.localStorage.removeItem(k); } catch (e) {} }
+  function ssGet(k) { try { return window.sessionStorage.getItem(k); } catch (e) { return null; } }
+  function ssSet(k, v) { try { window.sessionStorage.setItem(k, v); } catch (e) {} }
+  function ssRemove(k) { try { window.sessionStorage.removeItem(k); } catch (e) {} }
 
   function uuid() {
-    if (window.crypto && window.crypto.randomUUID) {
-      return window.crypto.randomUUID();
-    }
+    if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
     return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
       var r = (Math.random() * 16) | 0;
       return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
     });
   }
 
-  // On load: save ss_ref from the URL, if present.
-  try {
-    var params = new URLSearchParams(window.location.search);
-    var urlCode = params.get(CODE_KEY);
-    if (urlCode) lsSet(CODE_KEY, urlCode);
-  } catch (e) {
-    // URL parsing failed; nothing to save.
+  // Capture ss_ref on any page, and again after SPA navigations that
+  // bring a fresh ?ss_ref= into the URL.
+  function captureCode() {
+    try {
+      var code = new URLSearchParams(window.location.search).get(CODE_KEY);
+      if (code) lsSet(CODE_KEY, code);
+    } catch (e) {}
   }
-
-  function readCode() {
-    return lsGet(CODE_KEY);
-  }
+  captureCode();
+  function readCode() { return lsGet(CODE_KEY); }
 
   function getPending() {
-    try {
-      var raw = ssGet(PENDING_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch (e) {
-      return null;
-    }
+    try { var raw = ssGet(PENDING_KEY); return raw ? JSON.parse(raw) : null; }
+    catch (e) { return null; }
   }
-  function setPending(attempt) {
-    ssSet(PENDING_KEY, JSON.stringify(attempt));
-  }
-  function clearPending() {
-    ssRemove(PENDING_KEY);
-  }
+  function setPending(p) { ssSet(PENDING_KEY, JSON.stringify(p)); }
+  function clearPending() { ssRemove(PENDING_KEY); }
 
-  // True once this page has reported — one visit reports one signup.
   var reported = false;
-
   function report(attemptId) {
     var code = readCode();
     if (!code || reported) return Promise.resolve(false);
@@ -153,333 +106,332 @@
     return fetch(API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        code: code,
-        source: "link",
-        attemptId: attemptId || undefined,
-      }),
-    })
-      .then(function (res) {
-        if (res.ok) {
-          lsRemove(CODE_KEY);
-          return true;
-        }
-        // Report failed (server said no): let another path retry.
-        reported = false;
-        return false;
-      })
-      .catch(function () {
-        reported = false;
-        return false;
-      });
+      body: JSON.stringify({ code: code, source: "link", attemptId: attemptId || undefined }),
+    }).then(function (res) {
+      if (res.ok) { lsRemove(CODE_KEY); lsRemove("ss_attempt_id"); return true; }
+      reported = false; return false;
+    }).catch(function () { reported = false; return false; });
   }
 
-  // --- Success / error signals -------------------------------------------
+  // --- Classification: signup vs login vs neither ---------------------
+  // Field types/autocomplete/labels only. Input VALUES are never read.
+  var SIGNUP_WORDS = /\b(sign[ -]?up|create (an |your |free )?account|register|join( now| free| us| today)?|get started|start free|free trial)\b/i;
+  var LOGIN_WORDS = /\b(log[ -]?in|sign[ -]?in|welcome back)\b/i;
+  var SIGNUP_PATH = /\/(sign[-_]?up|register|registration|join|get[-_]?started|create[-_]?account|onboarding)(\/|$)/i;
+  var LOGIN_PATH = /\/(log[-_]?in|sign[-_]?in)(\/|$)/i;
 
-  // Words that mean the signup worked. Checked against the page text.
-  var SUCCESS_WORDS = [
-    "check your email",
-    "verify your email",
-    "confirm your email",
-    "account created",
-    "welcome",
-    "you are in",
-    "signed up",
-    "registration complete",
-    "successfully created",
-    "thanks for signing up",
-  ];
+  function textOf(el) {
+    try { return ((el.innerText || el.textContent || "") + " " +
+      (el.getAttribute && (el.getAttribute("aria-label") || "")) + " " +
+      (el.id || "") + " " + (typeof el.className === "string" ? el.className : "")).toLowerCase(); }
+    catch (e) { return ""; }
+  }
 
-  // Words that mean the signup failed. Only checked near the form, never
-  // against the whole page, so help text cannot trigger a retract.
-  var ERROR_WORDS = [
-    "already exists",
-    "email is already",
-    "invalid",
-    "incorrect",
-    "try again",
-    "something went wrong",
-    "an error occurred",
-    "could not create",
-    "failed to",
-    "password must",
-    "is required",
-  ];
-
-  function bodyText() {
-    try {
-      return (document.body && document.body.innerText
-        ? document.body.innerText
-        : ""
-      ).toLowerCase();
-    } catch (e) {
-      return "";
+  // Returns "signup" | "login" | null for a form or form-like container.
+  function classifyAuth(scope) {
+    if (!scope || !scope.querySelectorAll) return null;
+    var inputs = scope.querySelectorAll("input");
+    var passwords = 0, newPassword = false, currentPassword = false,
+        email = false, nameField = false, terms = false;
+    for (var i = 0; i < inputs.length; i++) {
+      var input = inputs[i];
+      var type = (input.getAttribute("type") || "text").toLowerCase();
+      var auto = (input.getAttribute("autocomplete") || "").toLowerCase();
+      var hint = ((input.getAttribute("name") || "") + " " + (input.id || "") + " " +
+        (input.getAttribute("placeholder") || "")).toLowerCase();
+      if (type === "password") {
+        passwords++;
+        if (auto.indexOf("new-password") !== -1 || /confirm|new|create|choose/.test(hint)) newPassword = true;
+        if (auto.indexOf("current-password") !== -1) currentPassword = true;
+      }
+      if (type === "email" || auto === "email" || auto === "username") email = true;
+      if (auto === "name" || auto === "given-name" || /\b(full[ -]?name|first[ -]?name|your name)\b/.test(hint)) nameField = true;
+      if (type === "checkbox" && /terms|privacy|agree|consent/.test(hint + " " + textOf(input.parentElement || input))) terms = true;
     }
+    var label = textOf(scope);
+    var action = "";
+    try { action = (scope.getAttribute && (scope.getAttribute("action") || "")) || ""; } catch (e) {}
+    var path = "";
+    try { path = window.location.pathname; } catch (e) {}
+
+    // Password reset / change / settings forms are not signups.
+    if (/reset|forgot|change password|new password for|settings/.test(label + " " + action + " " + path)) return null;
+    var signupScore = 0, loginScore = 0;
+    if (newPassword) signupScore += 5;
+    if (passwords >= 2) signupScore += 4; // password + confirm
+    if (currentPassword && !newPassword) loginScore += 5;
+    if (SIGNUP_WORDS.test(label)) signupScore += 3;
+    if (LOGIN_WORDS.test(label) && !SIGNUP_WORDS.test(label)) loginScore += 3;
+    if (SIGNUP_PATH.test(action) || SIGNUP_PATH.test(path)) signupScore += 3;
+    if (LOGIN_PATH.test(action) || LOGIN_PATH.test(path)) loginScore += 3;
+    if (email && (nameField || terms)) signupScore += 3;
+    if (passwords >= 1 && email) signupScore += 1;
+
+    if (signupScore >= 4 && signupScore > loginScore) return "signup";
+    if (loginScore >= 3 && loginScore >= signupScore) return "login";
+    // Email-only signup (magic link / OTP): email field + signup wording.
+    if (email && SIGNUP_WORDS.test(label) && !LOGIN_WORDS.test(label)) return "signup";
+    return null;
   }
 
+  // --- Success / error signals -----------------------------------------
+  var SUCCESS_WORDS = [
+    "check your email", "verify your email", "confirm your email",
+    "account created", "welcome", "you are in", "signed up",
+    "registration complete", "successfully created", "thanks for signing up",
+  ];
+  var ERROR_WORDS = [
+    "already exists", "email is already", "invalid", "incorrect",
+    "try again", "something went wrong", "an error occurred",
+    "could not create", "failed to", "password must", "is required",
+  ];
+  function bodyText() {
+    try { return (document.body && document.body.innerText ? document.body.innerText : "").toLowerCase(); }
+    catch (e) { return ""; }
+  }
   function pageHasSuccessText() {
     var text = bodyText();
-    for (var i = 0; i < SUCCESS_WORDS.length; i++) {
+    for (var i = 0; i < SUCCESS_WORDS.length; i++)
       if (text.indexOf(SUCCESS_WORDS[i]) !== -1) return true;
-    }
     return false;
   }
-
   function pageHasError() {
-    // A clear error marker anywhere on the page.
-    try {
-      if (document.querySelector('[role="alert"], [data-error]')) return true;
-    } catch (e) {
-      // querySelector failed; fall through to the text check.
-    }
-    // Otherwise, error words near the form only.
+    try { if (document.querySelector('[role="alert"], [data-error]')) return true; } catch (e) {}
     var scope = document.body;
     try {
       var form = document.querySelector("form");
       if (form && form.parentElement) scope = form.parentElement;
-    } catch (e) {
-      // Ignore.
-    }
+    } catch (e) {}
     var text = "";
-    try {
-      text = (scope.innerText || "").toLowerCase();
-    } catch (e) {
-      text = "";
-    }
-    for (var i = 0; i < ERROR_WORDS.length; i++) {
+    try { text = (scope.innerText || "").toLowerCase(); } catch (e) {}
+    for (var i = 0; i < ERROR_WORDS.length; i++)
       if (text.indexOf(ERROR_WORDS[i]) !== -1) return true;
-    }
     return false;
   }
 
+  function arm() {
+    var code = readCode();
+    if (!code || reported) return null;
+    var existing = getPending();
+    if (existing && Date.now() - (existing.time || 0) < 5 * 60 * 1000) return existing;
+    var pending = { code: code, attemptId: uuid(), time: Date.now() };
+    setPending(pending);
+    watchForSuccess(pending);
+    return pending;
+  }
+
+  // Success text via MutationObserver (modal/inline success included)
+  // with a polling fallback, for ~15s after arming.
+  var successObserver = null;
+  function watchForSuccess(pending) {
+    var deadline = Date.now() + 15000;
+    function check() {
+      if (reported) { stop(); return; }
+      if (pageHasSuccessText()) { stop(); report(pending.attemptId); return; }
+      if (Date.now() > deadline) stop();
+    }
+    function stop() {
+      if (successObserver) { successObserver.disconnect(); successObserver = null; }
+      clearInterval(timer);
+    }
+    var timer = setInterval(check, 600);
+    try {
+      if (window.MutationObserver && document.body) {
+        if (successObserver) successObserver.disconnect();
+        successObserver = new MutationObserver(check);
+        successObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+      }
+    } catch (e) { /* polling still runs */ }
+  }
+
   if (!CAPTURE_ONLY) {
-  // --- Load-time checks ---------------------------------------------------
-
-  // A pending attempt from before this page loaded: if the page now shows
-  // a clear error, the last signup failed (classic form reloaded the same
-  // page) — take the optimistic report back. If the error is unclear, do
-  // nothing: keep a possibly-real signup rather than delete a real one.
-  // A pending attempt older than 30 minutes is stale; drop it silently.
-  (function checkRetractOnLoad() {
-    var pending = getPending();
-    if (!pending) return;
-    if (Date.now() - (pending.time || 0) > 30 * 60 * 1000) {
+    // Retract an optimistic report if the signup page reloaded with an error.
+    (function checkRetractOnLoad() {
+      var pending = getPending();
+      if (!pending) return;
+      if (Date.now() - (pending.time || 0) > 30 * 60 * 1000) { clearPending(); return; }
+      if (!pageHasError()) return;
+      try {
+        fetch(RETRACT_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: pending.code, attemptId: pending.attemptId }),
+          keepalive: true,
+        }).catch(function () {});
+      } catch (e) {}
       clearPending();
-      return;
-    }
-    if (!pageHasError()) return;
-    try {
-      fetch(RETRACT_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code: pending.code,
-          attemptId: pending.attemptId,
-        }),
-        keepalive: true,
-      }).catch(function () {
-        // Retract failed; the row stays. It is one optimistic signup.
-      });
-    } catch (e) {
-      // Ignore.
-    }
-    clearPending();
-  })();
+    })();
 
-  // --- Auto-detect: watch the form ----------------------------------------
+    // Form submits anywhere (page, modal, inline): arm only when the
+    // form classifies as signup. Login forms never arm.
+    document.addEventListener("submit", function (event) {
+      try {
+        if (!readCode() || reported) return;
+        if (classifyAuth(event.target) === "signup") arm();
+      } catch (e) {}
+    }, true);
 
-  // After a submit, poll for a success message for ~10 seconds.
-  function watchForSuccessText(pending) {
-    var deadline = Date.now() + 10000;
-    var timer = setInterval(function () {
-      if (reported) {
-        clearInterval(timer);
-        return;
-      }
-      if (pageHasSuccessText()) {
-        clearInterval(timer);
-        report(pending.attemptId);
-        return;
-      }
-      if (Date.now() > deadline) clearInterval(timer);
-    }, 500);
-  }
-
-  // Passive submit listener (capture phase). Never preventDefault, never
-  // hijack the submit, never re-send the form — observation only. On
-  // submit, record a pending attempt; success is detected separately.
-  document.addEventListener(
-    "submit",
-    function () {
-      var code = readCode();
-      if (!code || reported) return;
-      var pending = { code: code, attemptId: uuid(), time: Date.now() };
-      setPending(pending);
-      watchForSuccessText(pending);
-    },
-    true
-  );
-
-  // --- Auto-detect: SPA URL change ----------------------------------------
-
-  var startPath = "";
-  try {
-    startPath = window.location.pathname;
-  } catch (e) {
-    startPath = "";
-  }
-
-  function onUrlChange() {
-    var pending = getPending();
-    if (!pending || reported) return;
-    var now = "";
-    try {
-      now = window.location.pathname;
-    } catch (e) {
-      now = "";
-    }
-    if (!now || now === startPath) return;
-    // The page moved after a submit. Give the new page a moment to show
-    // an error; if it does, this was not a success — clear the attempt
-    // and report nothing. Otherwise report.
-    setTimeout(function () {
-      if (reported) return;
-      if (pageHasError()) {
-        clearPending();
-        return;
-      }
-      report(pending.attemptId);
-    }, 800);
-  }
-
-  try {
-    var _pushState = window.history.pushState;
-    var _replaceState = window.history.replaceState;
-    window.history.pushState = function () {
-      _pushState.apply(window.history, arguments);
-      onUrlChange();
-    };
-    window.history.replaceState = function () {
-      _replaceState.apply(window.history, arguments);
-      onUrlChange();
-    };
-    window.addEventListener("popstate", onUrlChange);
-  } catch (e) {
-    // History wrapping failed; the other two paths still work.
-  }
-
-  // --- Auto-detect: classic form navigation -------------------------------
-
-  // The browser is leaving the page after a submit. Report optimistically
-  // with sendBeacon: if the signup actually failed, the reloaded page
-  // retracts it (see checkRetractOnLoad above).
-  window.addEventListener("pagehide", function () {
-    var pending = getPending();
-    if (!pending || reported || !pending.code) return;
-    try {
-      if (navigator.sendBeacon) {
-        var payload = JSON.stringify({
-          code: pending.code,
-          source: "link",
-          attemptId: pending.attemptId,
-        });
-        navigator.sendBeacon(
-          API_URL,
-          new Blob([payload], { type: "application/json" })
-        );
-      }
-    } catch (e) {
-      // Beacon failed; nothing else can be done while leaving the page.
-    }
-  });
-
-  } // end if (!CAPTURE_ONLY)
-
-  // --- OAuth (Google/Apple) start marker --------------------------------
-  // Clicking a Continue-with-Google/Apple button leaves the site.
-  // Mark the start and pin one attemptId, so the report after the
-  // return (reportSignupIfNewAccount on the landing page) dedupes
-  // to exactly one signup even across reloads. Marking only: this
-  // never reports by itself, because a returning user clicking the
-  // same button must not be counted.
-  document.addEventListener(
-    "click",
-    function (event) {
+    // Button-driven auth with no <form> (div buttons, SPA handlers):
+    // a click on a signup-labelled submit-ish button inside a
+    // signup-classified container arms the same way.
+    document.addEventListener("click", function (event) {
       try {
         if (!readCode() || reported) return;
         var el = event.target;
-        var btn =
-          el && el.closest ? el.closest("button, a, [role='button']") : null;
+        var btn = el && el.closest ? el.closest("button, [role='button'], input[type='submit']") : null;
         if (!btn) return;
-        var label = (
-          (btn.innerText || btn.textContent || "") +
-          " " +
-          (btn.getAttribute("href") || "") +
-          " " +
-          (btn.getAttribute("aria-label") || "")
-        ).toLowerCase();
-        var isOAuth =
-          label.indexOf("google") !== -1 || label.indexOf("apple") !== -1;
-        if (!isOAuth) return;
-        lsSet("ss_oauth_started", String(Date.now()));
-        if (!lsGet("ss_attempt_id")) lsSet("ss_attempt_id", uuid());
-      } catch (e) {
-        // Observation only; never break the click.
-      }
-    },
-    true
-  );
-  // A stale OAuth marker (started over 30 minutes ago) is dropped.
-  try {
-    var oauthStarted = Number(lsGet("ss_oauth_started") || 0);
-    if (oauthStarted && Date.now() - oauthStarted > 30 * 60 * 1000) {
-      lsRemove("ss_oauth_started");
+        var label = textOf(btn) + " " + (btn.getAttribute("value") || "");
+        if (!SIGNUP_WORDS.test(label)) return;
+        var scope = btn.closest("form, [role='dialog'], dialog, section, main, div");
+        // Walk up a few levels to find the container holding the fields.
+        for (var depth = 0; scope && depth < 5; depth++) {
+          if (classifyAuth(scope) === "signup") { arm(); return; }
+          scope = scope.parentElement;
+        }
+      } catch (e) {}
+    }, true);
+
+    // --- fetch/XHR auth endpoints -------------------------------------
+    // URL + method + status only; request/response bodies never read.
+    var SIGNUP_ENDPOINT = /(sign[-_]?up|register|registration|create[-_]?account|join)(\/|$|\?)/i;
+    var LOGIN_ENDPOINT = /(log[-_]?in|sign[-_]?in|oauth\/token|session)(\/|$|\?)/i;
+    var AUTH_ENDPOINT = /\/(auth|accounts|identity|users)(\/|$|\?)/i;
+    function onAuthResponse(url, method, status) {
+      try {
+        if (!readCode() || reported || status < 200 || status >= 300) return;
+        if ((method || "GET").toUpperCase() === "GET") return;
+        var u = String(url || "");
+        if (u.indexOf(ORIGIN) === 0) return; // our own reporting
+        if (SIGNUP_ENDPOINT.test(u)) {
+          var pending = arm() || getPending();
+          report(pending ? pending.attemptId : undefined);
+        } else if (AUTH_ENDPOINT.test(u) && !LOGIN_ENDPOINT.test(u) && getPending()) {
+          // Generic auth endpoint succeeded while a signup form was
+          // armed: that was the signup completing.
+          report(getPending().attemptId);
+        }
+        // Login endpoints: deliberately nothing. Returning users
+        // signing in must never be counted.
+      } catch (e) {}
     }
-  } catch (e) {
-    // Ignore.
+    try {
+      var nativeFetch = window.fetch;
+      if (nativeFetch) {
+        window.fetch = function (input, init) {
+          var url = typeof input === "string" ? input : (input && input.url) || "";
+          var method = (init && init.method) || (input && input.method) || "GET";
+          var result = nativeFetch.apply(window, arguments);
+          try {
+            result.then(function (res) { onAuthResponse(url, method, res && res.status); },
+                        function () {});
+          } catch (e) {}
+          return result;
+        };
+      }
+    } catch (e) {}
+    try {
+      var xhrOpen = window.XMLHttpRequest && window.XMLHttpRequest.prototype.open;
+      var xhrSend = window.XMLHttpRequest && window.XMLHttpRequest.prototype.send;
+      if (xhrOpen && xhrSend) {
+        window.XMLHttpRequest.prototype.open = function (method, url) {
+          this.__ssMethod = method; this.__ssUrl = url;
+          return xhrOpen.apply(this, arguments);
+        };
+        window.XMLHttpRequest.prototype.send = function () {
+          var xhr = this;
+          try {
+            xhr.addEventListener("load", function () {
+              onAuthResponse(xhr.__ssUrl, xhr.__ssMethod, xhr.status);
+            });
+          } catch (e) {}
+          return xhrSend.apply(this, arguments);
+        };
+      }
+    } catch (e) {}
+
+    // --- SPA route changes ---------------------------------------------
+    var lastPath = "";
+    try { lastPath = window.location.pathname; } catch (e) {}
+    function onUrlChange() {
+      captureCode();
+      var now = "";
+      try { now = window.location.pathname; } catch (e) {}
+      if (!now || now === lastPath) return;
+      var wasAuth = SIGNUP_PATH.test(lastPath) || LOGIN_PATH.test(lastPath) || /\/auth(\/|$)/i.test(lastPath);
+      lastPath = now;
+      var pending = getPending();
+      if (!pending || reported) return;
+      // Navigated after an armed signup submit: success unless the new
+      // view shows an error or is just the login page (failed signup
+      // bouncing to sign-in is not a signup).
+      if (LOGIN_PATH.test(now) && !wasAuth) return;
+      setTimeout(function () {
+        if (reported) return;
+        if (pageHasError()) { clearPending(); return; }
+        report(pending.attemptId);
+      }, 800);
+    }
+    try {
+      var _pushState = window.history.pushState;
+      var _replaceState = window.history.replaceState;
+      window.history.pushState = function () { _pushState.apply(window.history, arguments); onUrlChange(); };
+      window.history.replaceState = function () { _replaceState.apply(window.history, arguments); onUrlChange(); };
+      window.addEventListener("popstate", onUrlChange);
+      window.addEventListener("hashchange", onUrlChange);
+    } catch (e) {}
+
+    // Classic form navigation: optimistic beacon, retracted on error reload.
+    window.addEventListener("pagehide", function () {
+      var pending = getPending();
+      if (!pending || reported || !pending.code) return;
+      try {
+        if (navigator.sendBeacon) {
+          navigator.sendBeacon(API_URL, new Blob([JSON.stringify({
+            code: pending.code, source: "link", attemptId: pending.attemptId,
+          })], { type: "application/json" }));
+        }
+      } catch (e) {}
+    });
   }
 
+  // --- OAuth start marker (any page, any provider) ---------------------
+  document.addEventListener("click", function (event) {
+    try {
+      if (!readCode() || reported) return;
+      var el = event.target;
+      var btn = el && el.closest ? el.closest("button, a, [role='button']") : null;
+      if (!btn) return;
+      var label = (textOf(btn) + " " + (btn.getAttribute("href") || "")).toLowerCase();
+      var isOAuth = /(continue|sign[ -]?(up|in)|log[ -]?in|join)[^<]{0,24}(google|apple|github|microsoft|discord|facebook|gitlab|bitbucket)/.test(label) ||
+        /(accounts\.google\.com|appleid\.apple\.com|github\.com\/login\/oauth|login\.microsoftonline\.com)/.test(label);
+      if (!isOAuth) return;
+      lsSet("ss_oauth_started", String(Date.now()));
+      if (!lsGet("ss_attempt_id")) lsSet("ss_attempt_id", uuid());
+    } catch (e) {}
+  }, true);
+  try {
+    var oauthStarted = Number(lsGet("ss_oauth_started") || 0);
+    if (oauthStarted && Date.now() - oauthStarted > 30 * 60 * 1000) lsRemove("ss_oauth_started");
+  } catch (e) {}
+
   window.SignupSleuth = {
-    /**
-     * Optional manual override. Call after a signup succeeds, only when
-     * auto-detect does not fit your site. Returns a promise that resolves
-     * to true when the signup was reported, false when there was no
-     * stored code or the report failed. The stored code is cleared on
-     * success, so one visit reports one signup.
-     */
     reportSignup: function (attemptId) {
       return report(attemptId || lsGet("ss_attempt_id") || undefined);
     },
-    /**
-     * OAuth return: call on the page users land on after Google/
-     * Apple sign-up or sign-in, passing the account creation time
-     * (Date, epoch ms, or ISO string) from your auth system.
-     * Reports only for a brand-new account (created within the
-     * last 5 minutes); a returning account clears the stored code
-     * and reports nothing. Resolves true only when reported.
-     */
     reportSignupIfNewAccount: function (createdAt) {
-      var createdMs =
-        createdAt instanceof Date
-          ? createdAt.getTime()
-          : typeof createdAt === "number"
-            ? createdAt
-            : Date.parse(String(createdAt || ""));
+      var createdMs = createdAt instanceof Date ? createdAt.getTime()
+        : typeof createdAt === "number" ? createdAt
+        : Date.parse(String(createdAt || ""));
       lsRemove("ss_oauth_started");
       if (!readCode()) return Promise.resolve(false);
       var age = Date.now() - createdMs;
       if (!isFinite(createdMs) || age < -60000 || age > 5 * 60 * 1000) {
-        // Returning user (or unknown creation time): never count a
-        // sign-in as a signup, and do not keep the code around.
         lsRemove(CODE_KEY);
         lsRemove("ss_attempt_id");
         return Promise.resolve(false);
       }
       if (!lsGet("ss_attempt_id")) lsSet("ss_attempt_id", uuid());
-      return report(lsGet("ss_attempt_id")).then(function (ok) {
-        if (ok) lsRemove("ss_attempt_id");
-        return ok;
-      });
+      return report(lsGet("ss_attempt_id"));
     },
   };
 })();

@@ -638,8 +638,24 @@ export function signupHtmlSignals(html: string | undefined): number {
   const h = html.toLowerCase();
   const title = h.match(/<title[^>]*>([^<]*)<\/title>/)?.[1] ?? "";
   let score = 0;
-  if (/<input[^>]*type\s*=\s*["']?password/.test(h) || /autocomplete\s*=\s*["']new-password/.test(h)) score += 30;
-  else if (/<input[^>]*type\s*=\s*["']?email/.test(h)) score += 18;
+  // autocomplete is the highest-precision DOM signal: new-password is
+  // signup, current-password is login (never signup evidence alone).
+  if (/autocomplete\s*=\s*["']new-password/.test(h)) score += 36;
+  else if (/<input[^>]*type\s*=\s*["']?password/.test(h) &&
+           !/autocomplete\s*=\s*["']current-password/.test(h)) score += 30;
+  else if (/<input[^>]*type\s*=\s*["']?email/.test(h) ||
+           /autocomplete\s*=\s*["'](email|username)/.test(h)) score += 18;
+  if (/autocomplete\s*=\s*["'](name|given-name)/.test(h)) score += 8;
+  // Auth-provider fingerprints: hosted auth widgets/SDKs mean this
+  // page is an auth entry even when the form is JS-rendered.
+  // Provider fingerprints only count alongside a credential field:
+  // Google/Clerk scripts load site-wide (and in soft-404 shells), so
+  // alone they prove nothing about this page.
+  const hasCredentialField = /<input[^>]*type\s*=\s*["']?(password|email)/.test(h) ||
+    /autocomplete\s*=\s*["'](new-password|email|username)/.test(h);
+  if (hasCredentialField && /(clerk\.(accounts|com)|auth0\.com|firebaseapp\.com|supabase\.co\/auth|accounts\.google\.com|appleid\.apple\.com|login\.microsoftonline\.com|okta\.com|cognito)/.test(h)) score += 22;
+  if (hasCredentialField && /(continue|sign[ -]?(up|in))[^<]{0,30}(google|apple|github|microsoft)/.test(h)) score += 16;
+  if (hasCredentialField && /passkey|webauthn|navigator\.credentials/.test(h)) score += 10;
   if (/<form[^>]*action\s*=\s*["'][^"']*(sign[-_]?up|register|join|auth)/.test(h)) score += 20;
   if (/\b(sign[ -]?up|register|create (an |your )?account)\b/.test(title)) score += 18;
   else if (SIGNUP_TEXT_RE.test(h)) score += 8;
@@ -653,6 +669,56 @@ export function isVerifiedSignupPage(
   if (!html) return false;
   if (isSameShell(html, homepageHtml)) return false;
   return signupHtmlSignals(html) > 0;
+}
+
+
+export type HomepageAuthAnalysis = {
+  /** Signup form rendered inline on the homepage itself. */
+  inlineSignup: boolean;
+  /** Signup trigger with no href (button/dialog): modal-only signup. */
+  modalTrigger: boolean;
+  /** Auth providers fingerprinted in the HTML. */
+  providers: string[];
+};
+
+const PROVIDER_PATTERNS: Array<[string, RegExp]> = [
+  ["Clerk", /clerk\.(accounts|com)|clerk\.browser/i],
+  ["Auth0", /auth0\.com/i],
+  ["Firebase", /firebaseapp\.com|firebase\/auth/i],
+  ["Supabase", /supabase\.co\/auth/i],
+  ["Google", /accounts\.google\.com|gsi\/client/i],
+  ["Apple", /appleid\.apple\.com/i],
+  ["Microsoft", /login\.microsoftonline\.com/i],
+  ["Okta", /okta\.com/i],
+];
+
+/**
+ * Deterministic homepage analysis (no guessed URLs): is signup inline
+ * or modal-only on this page, and which auth providers are present?
+ * Modal/inline signup means there may be NO separate authorization
+ * page — the short link should land on the main site and the
+ * site-wide snippet detects the signup wherever it happens.
+ */
+export function analyzeHomepageAuth(html: string | undefined): HomepageAuthAnalysis {
+  const h = (html ?? "").toLowerCase();
+  const providers = PROVIDER_PATTERNS.filter(([, re]) => re.test(h)).map(([n]) => n);
+  const hasNewPassword = /autocomplete\s*=\s*["']new-password/.test(h);
+  const passwordInputs = (h.match(/<input[^>]*type\s*=\s*["']?password/g) ?? []).length;
+  const emailInput = /<input[^>]*type\s*=\s*["']?email/.test(h) ||
+    /autocomplete\s*=\s*["'](email|username)/.test(h);
+  const signupWording = SIGNUP_TEXT_RE.test(h);
+  const inlineSignup = hasNewPassword || passwordInputs >= 2 ||
+    (emailInput && signupWording && passwordInputs >= 1);
+  // Button/dialog triggers with signup wording but no real href.
+  let modalTrigger = false;
+  const btnRe = /<button\b([^>]*)>([\s\S]*?)<\/button>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = btnRe.exec(html ?? "")) !== null) {
+    const label = m[2].replace(/<[^>]*>/g, " ");
+    if (SIGNUP_TEXT_RE.test(label) && !/href\s*=/.test(m[1])) { modalTrigger = true; break; }
+  }
+  if (/<dialog\b|role\s*=\s*["']dialog["']/.test(h) && signupWording) modalTrigger = true;
+  return { inlineSignup, modalTrigger, providers };
 }
 
 type Scored = { candidate: Candidate; score: number; title?: string };
@@ -890,6 +956,37 @@ async function scriptRouteCandidates(html: string, homeUrl: URL): Promise<Candid
   return [...map.values()].sort((a, b) => b.base - a.base).slice(0, 5);
 }
 
+
+/**
+ * Protected-route evidence: request private-looking paths and observe
+ * where they redirect. The candidate is the OBSERVED redirect target
+ * (deterministic, never guessed) when it is an auth page.
+ */
+async function protectedRouteCandidates(homeUrl: URL): Promise<Candidate[]> {
+  const map = new Map<string, Candidate>();
+  await Promise.all(["/dashboard", "/settings", "/app"].map(async (path) => {
+    try {
+      const res = await checkDestination(new URL(path, homeUrl.origin).toString(), {
+        timeoutMs: 4000, maxBodyBytes: 32 * 1024,
+      });
+      if (!res.finalUrl) return;
+      const final = new URL(res.finalUrl);
+      if (final.pathname === path) return; // no redirect, no evidence
+      // Only signup/auth-entry targets count. A redirect to a plain
+      // login page (Instagram/Netflix/YouTube) is weak evidence and
+      // must never outrank the real signup page.
+      const loginOnly = /\/(log[-_]?in|sign[-_]?in)(\/|$)/i.test(final.pathname) &&
+        pathScore(final.pathname) < 40;
+      if (!loginOnly && (pathScore(final.pathname) >= 40 ||
+          (/\/auth(\/|$)/i.test(final.pathname)) ||
+          (/(^|\.)(auth|accounts)\./i.test(final.hostname) && pathScore(final.pathname) >= 22))) {
+        addCandidate(map, final.toString(), homeUrl, 52, "protected-redirect", true);
+      }
+    } catch { /* evidence only */ }
+  }));
+  return [...map.values()];
+}
+
 function probeCandidates(homeUrl: URL): Candidate[] {
   const list: Candidate[] = SIGNUP_PROBE_PATHS.map((path) => ({
     url: new URL(path, homeUrl.origin).toString(),
@@ -991,11 +1088,12 @@ export async function detectSignupDestination(
   let best = scored[0];
 
   if ((!best || best.score < 88) && Date.now() - startedAt < 9000) {
-    const [sitemap, scriptRoutes] = await Promise.all([
+    const [sitemap, scriptRoutes, protectedRoutes] = await Promise.all([
       sitemapCandidates(homeUrl),
       scriptRouteCandidates(home.html ?? "", homeUrl),
+      protectedRouteCandidates(homeUrl),
     ]);
-    const extra = [...sitemap, ...scriptRoutes].filter(
+    const extra = [...protectedRoutes, ...sitemap, ...scriptRoutes].filter(
       (c) => !evidence.some((e) => e.url.replace(/\/$/, "") === c.url.replace(/\/$/, ""))
     );
     if (extra.length) {
@@ -1024,12 +1122,14 @@ export async function detectSignupDestination(
     };
   }
 
+  const homeAuth = analyzeHomepageAuth(home.html);
   return {
     ok: true,
     destination: homeUrl.toString(),
     detected: false,
     title: home.title,
-    warning:
-      "No signup page found on that site, so this link lands on the homepage. Signups may not be traced unless your snippet is installed site-wide. Edit the destination to your signup page if you have one.",
+    warning: homeAuth.inlineSignup || homeAuth.modalTrigger
+      ? "No separate authorization page found on that site, so this link redirects to the main site. People sign up inside the main site (modal or inline form) — install the snippet site-wide once and it will detect the signup wherever it happens."
+      : "No separate authorization page found on that site, so this link redirects to the main site. Install the snippet site-wide once and it will detect signups wherever they happen, or edit the destination to your signup page if you have one.",
   };
 }
