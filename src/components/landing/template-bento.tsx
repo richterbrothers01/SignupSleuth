@@ -67,7 +67,7 @@ const SIGNUP_ROWS = [
   { post: "Post 22", channel: "X", signups: 4, clicks: 61, source: "link" },
   { post: "Reddit thread", channel: "Reddit", signups: 3, clicks: 47, source: "field" },
   { post: "Short 7", channel: "YouTube", signups: 2, clicks: 39, source: "link" },
-  { post: "Unknown", channel: "Google search", signups: 3, clicks: 0, source: "field" },
+  { post: "Unknown", channel: "Instagram", signups: 3, clicks: 0, source: "field" },
 ];
 
 function DashboardMockup() {
