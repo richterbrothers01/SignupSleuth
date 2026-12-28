@@ -13,6 +13,7 @@ import {
   THEME_CHANGED_EVENT,
   type Theme,
 } from "@/components/theme-toggle";
+import { openCommandPalette } from "@/components/command/CommandPalette";
 
 const THEME_OPTIONS: { value: Theme; label: string }[] = [
   { value: "system", label: "System" },
@@ -22,8 +23,8 @@ const THEME_OPTIONS: { value: Theme; label: string }[] = [
 
 /**
  * Profile avatar + dropdown, Supabase-style. Used by the landing navbar
- * and the dashboard topbar. Menu: user email, All links, Theme
- * (System / Dark / Light), Sign out. No command menu here. There is no
+ * and the dashboard topbar. Menu: user email, All links, Command Menu
+ * (F, desktop only), Theme (System / Dark / Light), Sign out. There is no
  * "Account Preferences" item on purpose.
  *
  * Only render when Clerk is configured: the hook below must always run
@@ -110,12 +111,33 @@ export default function ProfileDropdown() {
 
             <div className="p-1.5">
               <Link
+                href="/dashboard"
+                onClick={() => setOpen(false)}
+                className={`${menuItem} max-md:hidden`}
+              >
+                All links
+                <span className="font-mono text-[10px] text-white/40">⌘ L</span>
+              </Link>
+              <Link
                 href="/dashboard#your-links"
                 onClick={() => setOpen(false)}
-                className={menuItem}
+                className={`${menuItem} md:hidden`}
               >
                 All links
               </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  openCommandPalette();
+                }}
+                className={`${menuItem} max-md:hidden`}
+              >
+                Command Menu
+                <kbd className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white/50">
+                  F
+                </kbd>
+              </button>
             </div>
 
             <div className="border-t border-white/10 p-1.5">

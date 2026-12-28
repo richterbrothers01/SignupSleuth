@@ -205,10 +205,10 @@ export default function ConnectSiteCard() {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25, ease: "easeOut" }}
       aria-label="Connect your site"
-      className="rounded-[24px] border border-primary/40 bg-primary/5 p-4 backdrop-blur-sm sm:rounded-2xl sm:p-6"
+      className="rounded-[24px] border border-primary/40 bg-primary/5 p-4 backdrop-blur-sm md:rounded-2xl md:p-6"
     >
-      <h2 className="text-base font-bold tracking-tight sm:text-lg">Connect your site</h2>
-      <p className="mt-1 text-[13px] leading-relaxed text-white/60 sm:text-xs">
+      <h2 className="text-base font-bold tracking-tight md:text-lg">Connect your site</h2>
+      <p className="mt-1 text-[13px] leading-relaxed text-white/60 md:text-xs md:text-white/50">
         Paste this one line site-wide, once — in your root layout so it
         loads on every page. That&apos;s it. SignupSleuth detects the
         signup wherever it happens: signup page, modal, or inline form.

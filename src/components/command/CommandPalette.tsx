@@ -113,7 +113,10 @@ export default function CommandPalette({
         title: "All links",
         section: "Suggestions",
         icon: <Link2 size={16} />,
-        action: go("/dashboard#your-links"),
+        action: () =>
+          router.push(
+            window.innerWidth < 768 ? "/dashboard#your-links" : "/dashboard"
+          ),
       },
       {
         id: "analytics",
@@ -121,13 +124,6 @@ export default function CommandPalette({
         section: "Suggestions",
         icon: <BarChart3 size={16} />,
         action: go("/analytics"),
-      },
-      {
-        id: "groups",
-        title: "Link Groups",
-        section: "Suggestions",
-        icon: <Link2 size={16} />,
-        action: go("/groups"),
       },
       {
         id: "home",
@@ -433,14 +429,44 @@ export default function CommandPalette({
       </AnimatePresence>
 
       {showTrigger ? (
-        <div className="relative z-50 h-[45px] w-full max-w-[420px]">
+        <div className="relative z-50 h-[45px] w-full max-w-[420px] md:h-10 md:max-w-[280px] md:w-64">
           <AnimatePresence mode="popLayout">
             {!isOpen ? (
+              <>
+              {/* Desktop trigger: original Find... + F, unchanged. */}
+              <motion.button
+                key="trigger-desktop"
+                layoutId="command-palette"
+                onClick={() => setIsOpen(true)}
+                className="group absolute top-0 left-0 hidden h-10 w-full items-center gap-3 overflow-hidden rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-white/60 shadow-sm transition-colors duration-200 hover:text-white md:flex"
+                transition={sharedTransition}
+              >
+                <motion.div
+                  layoutId="search-icon"
+                  transition={sharedTransition}
+                >
+                  <Search size={16} className="opacity-40" />
+                </motion.div>
+                <motion.span
+                  layoutId="search-text"
+                  transition={sharedTransition}
+                  className="pr-8 text-sm font-medium"
+                >
+                  Find...
+                </motion.span>
+                <motion.kbd
+                  layoutId="search-shortcut"
+                  transition={sharedTransition}
+                  className="absolute right-2 rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[14px] font-bold text-white/50 group-hover:text-white"
+                >
+                  F
+                </motion.kbd>
+              </motion.button>
+              {/* Phone trigger: Uiverse search bar. */}
               <motion.div
                 key="trigger"
-                layoutId="command-palette"
                 transition={sharedTransition}
-                className="ss-tidy-search-group absolute top-0 left-0 w-full"
+                className="ss-tidy-search-group absolute top-0 left-0 w-full md:hidden"
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true" className="ss-tidy-search-icon">
                   <g>
@@ -459,6 +485,7 @@ export default function CommandPalette({
                   onClick={() => setIsOpen(true)}
                 />
               </motion.div>
+              </>
             ) : (
               <motion.div
                 ref={panelRef}

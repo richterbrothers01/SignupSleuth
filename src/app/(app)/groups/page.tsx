@@ -91,10 +91,10 @@ function GroupLinkRow({
   };
 
   return (
-    <li className="overflow-hidden rounded-xl border border-white/10 bg-black/30 p-3.5 sm:p-4">
-      <div className="flex flex-nowrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-          <p className="min-w-0 truncate whitespace-nowrap text-sm font-bold">
+    <li className="overflow-hidden rounded-xl border border-white/10 bg-black/30 p-3.5 sm:p-4 md:overflow-visible">
+      <div className="flex flex-nowrap items-center justify-between gap-2 md:flex-wrap">
+        <div className="flex min-w-0 items-center gap-2 max-md:flex-1 max-md:overflow-hidden">
+          <p className="min-w-0 truncate text-sm font-bold max-md:whitespace-nowrap">
             {link.name || "Untitled link"}
           </p>
           <span
@@ -106,7 +106,7 @@ function GroupLinkRow({
             {link.channel}
           </span>
         </div>
-        <div className="flex shrink-0 gap-3 whitespace-nowrap font-mono text-[11px] sm:gap-4 sm:text-xs">
+        <div className="flex shrink-0 gap-3 font-mono text-[11px] max-md:whitespace-nowrap sm:gap-4 sm:text-xs">
           <span className="text-white/60">
             <span className="font-bold text-white">{link.clicks}</span> clicks
           </span>
@@ -115,8 +115,8 @@ function GroupLinkRow({
           </span>
         </div>
       </div>
-      <div className="mt-2.5 flex flex-nowrap items-center gap-2">
-        <span className="min-w-0 flex-1 truncate whitespace-nowrap font-mono text-xs text-primary" title={shortUrlFor(link.code)}>
+      <div className="mt-2.5 flex flex-nowrap items-center gap-2 md:flex-wrap">
+        <span className="min-w-0 flex-1 font-mono text-xs text-primary max-md:truncate max-md:whitespace-nowrap md:break-all" title={shortUrlFor(link.code)}>
           {shortUrlFor(link.code)}
         </span>
         <CopyButton text={shortUrlFor(link.code)} label="Copy link" />
@@ -149,10 +149,10 @@ function GroupLinkRow({
           </button>
         )}
       </div>
-      <p className="mt-1.5 truncate whitespace-nowrap text-xs text-white/40" title={link.destination}>
+      <p className="mt-1.5 truncate text-xs text-white/40 max-md:whitespace-nowrap" title={link.destination}>
         Goes to: {link.destination}
       </p>
-      <div className="mt-3 flex flex-nowrap items-center gap-2">
+      <div className="mt-3 flex flex-nowrap items-center gap-2 md:flex-wrap">
         <label
           htmlFor={`move-${link.code}`}
           className="font-mono text-[10px] font-bold tracking-widest text-white/40 uppercase"
@@ -443,7 +443,7 @@ export default function GroupsPage() {
                 <span className="flex items-start justify-between gap-2">
                   <span className="flex min-w-0 items-center gap-2">
                     <Folder01Icon className="h-5 w-5 shrink-0 text-primary" />
-                    <span className="min-w-0 truncate whitespace-nowrap text-base font-bold">
+                    <span className="min-w-0 truncate text-base font-bold max-md:whitespace-nowrap">
                       {group.name}
                     </span>
                   </span>
@@ -452,7 +452,7 @@ export default function GroupsPage() {
                   </span>
                 </span>
                 {group.site && (
-                  <span className="mt-2 block truncate whitespace-nowrap text-xs text-white/40">
+                  <span className="mt-2 block truncate text-xs text-white/40 max-md:whitespace-nowrap">
                     {group.site}
                   </span>
                 )}

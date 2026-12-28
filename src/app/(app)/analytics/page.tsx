@@ -597,7 +597,7 @@ export default function AnalyticsPage() {
             </>
           )}
 
-          <div className="mt-4">
+          <div className="mt-4 md:hidden">
             <SignupsSection links={links} signups={signups} />
           </div>
           <div className="mt-4">

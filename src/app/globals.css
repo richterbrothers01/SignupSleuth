@@ -744,3 +744,7 @@ html[data-theme="light"] .ss-tidy-search-input {
 }
 html[data-theme="light"] .ss-tidy-search-input::placeholder { color: rgba(36, 48, 28, 0.5); }
 html[data-theme="light"] .ss-tidy-search-icon { fill: rgba(36, 48, 28, 0.6); }
+/* Phone search bar only — desktop keeps the original Find... trigger. */
+@media (min-width: 768px) {
+  .ss-tidy-search-group { display: none; }
+}

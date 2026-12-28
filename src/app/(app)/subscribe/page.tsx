@@ -11,11 +11,20 @@ import {
   isRegionId,
   type RegionId,
 } from "@/lib/regions";
+import { FREE_LINK_LIMIT } from "@/lib/types";
 import { usePageReady } from "@/components/dashboard/page-ready";
+
+const FREE_FEATURES = [
+  `${FREE_LINK_LIMIT} short links, free forever`,
+  "Signups grouped by post",
+  "Clicks per link",
+  "Unknown signups stay visible",
+  "One link per post, no install",
+];
 
 const PRO_FEATURES = [
   "Unlimited short links",
-  "15 free links included, then unlimited",
+  "Everything in Free",
   "Unlimited signups",
   "Per-link analytics",
 ];
@@ -122,7 +131,25 @@ export default function SubscribePage() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-xl">
+      <div className="grid grid-cols-1 gap-4 max-md:mx-auto max-md:max-w-xl md:grid-cols-2">
+        {/* Free card is desktop-only; phone shows Pro + Continue with Free. */}
+        <div className="max-md:hidden">
+          <PlanCard
+            name="Free"
+            price="$0"
+            blurb="For trying it out on your first posts."
+            features={FREE_FEATURES}
+            delay={0}
+            cta={
+              <Link
+                href="/dashboard"
+                className="block rounded-lg border border-white/10 bg-white/5 px-6 py-3 text-center font-mono text-xs font-bold tracking-widest text-white uppercase transition-all duration-200 hover:border-white/25 active:scale-[0.98]"
+              >
+                You are on Free
+              </Link>
+            }
+          />
+        </div>
         <PlanCard
           name="Pro"
           price={
@@ -146,13 +173,13 @@ export default function SubscribePage() {
                 <button
                   type="button"
                   disabled
-                  className="flex-1 cursor-not-allowed whitespace-nowrap rounded-lg bg-primary px-4 py-3 font-mono text-[11px] font-bold tracking-widest text-[#101010] uppercase opacity-40"
+                  className="flex-1 cursor-not-allowed whitespace-nowrap rounded-lg bg-primary px-4 py-3 font-mono text-[11px] font-bold tracking-widest text-[#101010] uppercase opacity-40 md:w-full md:px-6 md:text-xs"
                 >
                   Pro checkout coming soon
                 </button>
                 <Link
                   href="/dashboard"
-                  className="flex-1 whitespace-nowrap rounded-lg border border-white/15 bg-white/5 px-4 py-3 text-center font-mono text-[11px] font-bold tracking-widest text-white uppercase transition-all duration-200 hover:border-primary/50 hover:text-primary active:scale-[0.98]"
+                  className="flex-1 whitespace-nowrap rounded-lg border border-white/15 bg-white/5 px-4 py-3 text-center font-mono text-[11px] font-bold tracking-widest text-white uppercase transition-all duration-200 hover:border-primary/50 hover:text-primary active:scale-[0.98] md:hidden"
                 >
                   Continue with Free
                 </Link>

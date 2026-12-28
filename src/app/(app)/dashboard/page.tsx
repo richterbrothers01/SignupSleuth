@@ -8,6 +8,7 @@ import OnboardingCard from "@/components/dashboard/OnboardingCard";
 import CreateLinkCard from "@/components/dashboard/CreateLinkCard";
 import LinksTable from "@/components/dashboard/LinksTable";
 import ConnectSiteCard from "@/components/dashboard/ConnectSiteCard";
+import SignupsSection from "@/components/dashboard/SignupsSection";
 import DashboardUserChip from "@/components/dashboard/DashboardUserChip";
 import MobileHero from "@/components/dashboard/MobileHero";
 import { usePageReady } from "@/components/dashboard/page-ready";
@@ -201,9 +202,14 @@ export default function DashboardPage() {
           <LinksTable links={links} signups={signups} onDeleted={refresh} />
         </div>
         <div className={cn(linksView && "max-md:hidden")}><ConnectSiteCard /></div>
+        {/* Desktop keeps signups on the dashboard; phone reads them in Analytics. */}
+        <div className="hidden md:block"><SignupsSection links={links} signups={signups} /></div>
       </div>
 
       <footer className="mt-8 flex flex-wrap max-md:hidden items-center justify-between gap-3 border-t border-white/10 pt-5 pb-2">
+        <p className="text-xs text-white/40">
+          SignupSleuth. Free for {FREE_LINK_LIMIT} links. Pro is $9 a month.
+        </p>
         <nav className="flex gap-4 text-xs">
           <Link href="/terms" className="text-white/50 hover:text-primary">
             Terms

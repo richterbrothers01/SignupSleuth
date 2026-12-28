@@ -114,6 +114,15 @@ const COLLAPSE_TIMING = {
 export default function DashboardShell({ children }: { children: ReactNode }) {
   const [hovered, setHovered] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  // Phone pages roll up; desktop keeps its original sideways slide.
+  const [isPhone, setIsPhone] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const sync = () => setIsPhone(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
   const pathname = usePathname() ?? "";
   const routeActive: ShellPage | null = PATH_TO_PAGE[pathname] ?? null;
   // Skeleton is NOT compulsory (27 Dec 2026): content shows the
@@ -283,7 +292,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
               <CommandPalette />
             </div>
 
-            <div className="hidden sm:block">
+            <div className="max-md:hidden">
               <ThemeToggle />
             </div>
             <div className="hidden lg:block">
@@ -306,8 +315,8 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
           <PageReadyContext.Provider value={pageReady}>
             <motion.div
               key={pathname}
-              initial={{ opacity: 0, y: 34 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={isPhone ? { opacity: 0, y: 34 } : { opacity: 0, x: 28 }}
+              animate={isPhone ? { opacity: 1, y: 0 } : { opacity: 1, x: 0 }}
               transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
               className={gate ? "hidden" : undefined}
               aria-hidden={gate ? true : undefined}
