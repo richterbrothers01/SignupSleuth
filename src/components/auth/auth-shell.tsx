@@ -66,8 +66,8 @@ export const authItemVariants: Variants = {
 };
 
 /** One staggered motion row inside the auth form column. */
-export function AuthItem({ children }: { children: React.ReactNode }) {
-  return <motion.div variants={authItemVariants}>{children}</motion.div>;
+export function AuthItem({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <motion.div variants={authItemVariants} className={className}>{children}</motion.div>;
 }
 
 const GoogleIcon = (props: React.SVGProps<SVGSVGElement>) => (
@@ -167,13 +167,12 @@ export default function AuthShell({
   const mosaicUrl = useMosaicUrl();
 
   return (
-    <div className="flex min-h-screen w-full flex-col bg-[#101010] font-sans text-white antialiased lg:flex-row">
+    <div className="ss-auth-root flex min-h-screen w-full flex-col bg-[#101010] font-sans text-white antialiased lg:flex-row">
       {/* Slim mosaic top strip on small phones (art panel is desktop only).
           auth-art marks surfaces that stay dark in both themes, so their
           lime and white text is not flipped by the light theme. */}
-      <Link
-        href="/"
-        className="auth-art relative flex h-14 shrink-0 items-center gap-3 overflow-hidden px-4 lg:hidden"
+      <div
+        className="ss-auth-top auth-art relative flex h-14 shrink-0 items-center gap-3 overflow-hidden px-4 lg:hidden"
         style={{
           backgroundImage: mosaicUrl
             ? `url(${mosaicUrl})`
@@ -181,16 +180,19 @@ export default function AuthShell({
           backgroundSize: "cover",
           backgroundPosition: "center",
         }}
-        aria-label="SignupSleuth home"
       >
         <span className="absolute inset-0 bg-black/45" />
-        <span className="relative z-10">
+        <Link href="/" aria-label="SignupSleuth home" className="ss-auth-logo relative z-10 flex items-center gap-3">
           <LogoMark className="h-8 w-8" />
-        </span>
+        </Link>
         <span className="relative z-10 font-mono text-sm font-bold tracking-widest uppercase">
           SignupSleuth
         </span>
-      </Link>
+        <span className="ss-auth-hero relative z-10">
+          <span className="ss-auth-hero-title">{title}</span>
+          <span className="ss-auth-hero-sub">{sub}</span>
+        </span>
+      </div>
 
       {/* Left art panel. auth-art marks it as a surface that stays dark in
           both themes, so its lime and white text is not flipped by the
@@ -230,7 +232,7 @@ export default function AuthShell({
       </div>
 
       {/* Right form panel */}
-      <div className="relative flex w-full flex-col items-center justify-center p-6 sm:p-12 lg:w-1/2">
+      <div className="ss-auth-sheet relative flex w-full flex-col items-center justify-center p-6 sm:p-12 lg:w-1/2">
         <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
           <ThemeToggle />
         </div>
@@ -238,10 +240,10 @@ export default function AuthShell({
           variants={authContainerVariants}
           initial="hidden"
           animate="visible"
-          className="w-full max-w-[400px]"
+          className="ss-auth-formwrap w-full max-w-[400px]"
         >
           <AuthItem>
-            <div className="mb-10">
+            <div className="ss-auth-titleblock mb-10">
               <h1 className="mb-4 text-[48px] font-semibold leading-[1.05] tracking-tight text-white">
                 {title}
               </h1>

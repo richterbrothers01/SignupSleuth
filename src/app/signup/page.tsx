@@ -818,15 +818,15 @@ function SignupForm() {
         </AuthItem>
       </form>
 
-      <AuthItem>
+      <AuthItem className="ss-auth-oauth">
         <div className="mt-4 flex flex-col gap-3">
           <GoogleButton
-            label="Sign up with Google"
+            label="Continue with Google"
             disabled={busy || !isLoaded}
             onClick={() => oauth("oauth_google")}
           />
           <AppleButton
-            label="Sign up with Apple"
+            label="Continue with Apple"
             disabled={busy || !isLoaded}
             onClick={() => oauth("oauth_apple")}
           />

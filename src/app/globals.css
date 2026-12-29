@@ -748,3 +748,80 @@ html[data-theme="light"] .ss-tidy-search-icon { fill: rgba(36, 48, 28, 0.6); }
 @media (min-width: 768px) {
   .ss-tidy-search-group { display: none; }
 }
+
+/* ---------- Phone auth sheet (29 Dec 2026) ----------
+   Phone only (<768px): PC gradient on top (the same gradient the PC
+   auth panel falls back to, nothing new), title rolls up on it, then
+   the white (light theme) / black (dark theme) sheet rolls up over
+   it with the form texts rolling in staggered (AuthItem). OAuth
+   first like the reference, then "- or -", then the fields.
+   PC (>=768px) is untouched: hero hidden, no sheet. */
+.ss-auth-hero { display: none; }
+@keyframes ss-auth-sheet-up {
+  from { transform: translateY(72px); opacity: 0.4; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes ss-auth-text-up {
+  from { transform: translateY(110%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@media (max-width: 767px) {
+  .ss-auth-root {
+    background: linear-gradient(135deg, #0a0f0a 0%, #12211a 45%, #1d3a24 75%, #87b027 130%);
+  }
+  .ss-auth-top {
+    height: auto; flex-direction: column; align-items: flex-start;
+    gap: 0; padding: 20px 24px 56px; background-image: none !important;
+    overflow: visible;
+  }
+  .ss-auth-top > .absolute { display: none; }
+  .ss-auth-hero { display: block; margin-top: 28px; overflow: hidden; }
+  .ss-auth-hero-title {
+    display: block; font-size: 40px; font-weight: 600; line-height: 1.08;
+    letter-spacing: -0.02em; color: #fff;
+    animation: ss-auth-text-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .ss-auth-hero-sub {
+    display: block; margin-top: 10px; font-size: 14px; color: rgba(255,255,255,0.65);
+    animation: ss-auth-text-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+  }
+  .ss-auth-sheet {
+    flex: 1; justify-content: flex-start; margin-top: -32px;
+    border-radius: 32px 32px 0 0; padding: 28px 24px 40px;
+    background: #101010; color: #fff;
+    animation: ss-auth-sheet-up 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  html[data-theme="light"] .ss-auth-sheet { background: #ffffff; color: #101010; }
+  .ss-auth-titleblock { display: none; }
+  .ss-auth-formwrap { display: flex; flex-direction: column; max-width: none; }
+  .ss-auth-oauth { order: -1; }
+  .ss-auth-oauth::after {
+    content: "- or -"; display: block; text-align: center;
+    margin: 16px 0 4px; font-size: 13px; opacity: 0.55;
+  }
+  .ss-auth-oauth > div { margin-top: 0 !important; }
+  .ss-auth-oauth button {
+    border-radius: 999px; padding: 14px; background: transparent;
+    border: 1px solid rgba(128,128,128,0.45);
+  }
+  html[data-theme="light"] .ss-auth-oauth button { color: #101010; }
+  .ss-auth-sheet label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .ss-auth-sheet input:not([type="checkbox"]) {
+    border-radius: 14px; border: none; padding: 15px 16px;
+    background: rgba(128,128,128,0.22);
+  }
+  html[data-theme="light"] .ss-auth-sheet input:not([type="checkbox"]) {
+    background: #e8e8e8; color: #101010;
+  }
+  html[data-theme="light"] .ss-auth-sheet input::placeholder { color: rgba(16,16,16,0.45); }
+  .ss-auth-sheet form button[type="submit"] {
+    border-radius: 999px; padding: 16px; background: #ffffff; color: #101010;
+    font-size: 15px;
+  }
+  html[data-theme="light"] .ss-auth-sheet form button[type="submit"] {
+    background: #101010; color: #ffffff;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ss-auth-sheet, .ss-auth-hero-title, .ss-auth-hero-sub { animation: none; }
+}
