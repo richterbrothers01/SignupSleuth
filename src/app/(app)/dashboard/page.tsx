@@ -187,7 +187,7 @@ export default function DashboardPage() {
           linksCount={links.length}
           linksLimit={FREE_LINK_LIMIT}
           series={signupSeries}
-          seriesTitle="Signups"
+          seriesTitle="Signup activity"
           seriesCaption={
             topPost
               ? `Last 7 days · Top: ${topPost.name}`

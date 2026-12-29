@@ -19,8 +19,6 @@ import type { LinkRecord, SignupRecord } from "@/lib/types";
 import LinkSelect from "@/components/dashboard/LinkSelect";
 import InsightsSections, { WeeklyReportPaper } from "@/components/dashboard/InsightsSections";
 import SignupsSection from "@/components/dashboard/SignupsSection";
-import MobileMinimalOverview from "@/components/dashboard/MobileMinimalOverview";
-import { FREE_LINK_LIMIT } from "@/lib/types";
 
 type Period = "7" | "30" | "all";
 
@@ -95,17 +93,6 @@ export default function AnalyticsPage() {
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     setNow(new Date());
-  }, []);
-
-  // Phone gets minimal flat graphs (pill bars, flat area); PC charts
-  // stay exactly as they were.
-  const [isPhone, setIsPhone] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 767px)");
-    const sync = () => setIsPhone(mq.matches);
-    sync();
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -375,21 +362,6 @@ export default function AnalyticsPage() {
             </div>
           </motion.div>
 
-          {/* Phone: same minimal overview as the dashboard. */}
-          <MobileMinimalOverview
-            signupsTraced={scopedSignups.length}
-            clicks={scopedClicks}
-            conversion={conversion}
-            linksCount={links.length}
-            linksLimit={FREE_LINK_LIMIT}
-            series={timeSeries.map((b) => ({
-              label: b.label,
-              value: b.signups,
-            }))}
-            seriesTitle="Signups"
-            seriesCaption={PERIODS.find((p) => p.value === period)?.label}
-          />
-
           {/* Weekly report beside the graph, first thing on the page */}
           <div className="mb-4 grid items-stretch gap-4 xl:grid-cols-2">
             <WeeklyReportPaper />
@@ -462,8 +434,7 @@ export default function AnalyticsPage() {
                         name="Signups"
                         stroke={LIME}
                         strokeWidth={2}
-                        fill={isPhone ? LIME : "url(#signupFill)"}
-                        fillOpacity={isPhone ? 0.1 : 1}
+                        fill="url(#signupFill)"
                       />
                     </AreaChart>
                   </ResponsiveContainer>
@@ -472,8 +443,8 @@ export default function AnalyticsPage() {
 
           </div>
 
-          {/* Totals row (PC; phone reads these in the minimal overview) */}
-          <div className="mb-4 hidden grid-cols-3 gap-3 md:grid">
+          {/* Totals row */}
+          <div className="mb-4 grid grid-cols-3 gap-3">
             {totals.map((stat, i) => (
               <motion.div
                 key={stat.label}
@@ -603,14 +574,14 @@ export default function AnalyticsPage() {
                           dataKey="clicks"
                           name="Clicks"
                           fill={GREY}
-                          radius={isPhone ? [999, 999, 999, 999] : [4, 4, 0, 0]}
+                          radius={[4, 4, 0, 0]}
                         />
                       )}
                       <Bar
                         dataKey="signups"
                         name="Signups"
                         fill={LIME}
-                        radius={isPhone ? [999, 999, 999, 999] : [4, 4, 0, 0]}
+                        radius={[4, 4, 0, 0]}
                       />
                     </BarChart>
                   </ResponsiveContainer>

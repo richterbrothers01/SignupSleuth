@@ -1,11 +1,12 @@
 "use client";
 
 /**
- * Minimal phone overview (29 Dec 2026, user ref: APIXER dashboard).
+ * Minimal phone dashboard overview (29 Dec 2026, user ref: APIXER).
  * Flat cards, no gradient, no fancy hero: 2x2 stats (signups traced,
- * clicks, conversion, your links) + a minimal pill-bar signup graph.
+ * clicks, conversion, your links) + ONE signup-activity graph, the
+ * up/down line one. No duplicate signup divs. Dashboard only;
+ * Analytics keeps its original organization untouched.
  * Phone only (md:hidden); PC keeps its existing stats/graphs.
- * Shared by Dashboard and Analytics so both show the same numbers.
  */
 import { motion } from "framer-motion";
 
@@ -83,37 +84,57 @@ export default function MobileMinimalOverview({
           </p>
         ) : (
           <>
-            <div
-              className="mt-4 flex h-32 items-end gap-1.5"
+            <svg
+              viewBox="0 0 320 128"
+              className="mt-4 h-32 w-full"
               role="img"
               aria-label={`${seriesTitle}: ${points
                 .map((p) => `${p.label} ${p.value}`)
                 .join(", ")}`}
+              preserveAspectRatio="none"
             >
-              {points.map((point, i) => (
-                <div
-                  key={`${point.label}-${i}`}
-                  className="ss-minimal-track relative h-full min-w-0 flex-1 rounded-full"
-                  title={`${point.label}: ${point.value} signups`}
-                >
-                  <motion.div
-                    initial={{ height: 0 }}
-                    animate={{
-                      height:
-                        point.value === 0
-                          ? "10%"
-                          : `${Math.max(14, (point.value / max) * 100)}%`,
-                    }}
-                    transition={{
-                      duration: 0.5,
-                      delay: 0.25 + i * 0.03,
-                      ease: EASE,
-                    }}
-                    className="ss-minimal-bar absolute inset-x-0 bottom-0 rounded-full"
-                  />
-                </div>
-              ))}
-            </div>
+              {(() => {
+                const coords = points.map((point, i) => ({
+                  x: points.length === 1 ? 160 : 8 + (i * 304) / (points.length - 1),
+                  y: 112 - (point.value / max) * 96,
+                  value: point.value,
+                  label: point.label,
+                }));
+                const line = coords
+                  .map((c, i) => `${i === 0 ? "M" : "L"}${c.x},${c.y}`)
+                  .join(" ");
+                return (
+                  <>
+                    <path
+                      d={`${line} L${coords[coords.length - 1].x},120 L${coords[0].x},120 Z`}
+                      className="ss-minimal-area"
+                    />
+                    <motion.path
+                      d={line}
+                      fill="none"
+                      className="ss-minimal-line"
+                      strokeWidth={2.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      initial={{ pathLength: 0 }}
+                      animate={{ pathLength: 1 }}
+                      transition={{ duration: 0.7, delay: 0.25, ease: EASE }}
+                    />
+                    {coords.map((c, i) => (
+                      <circle
+                        key={`${c.label}-${i}`}
+                        cx={c.x}
+                        cy={c.y}
+                        r={3}
+                        className="ss-minimal-dot"
+                      >
+                        <title>{`${c.label}: ${c.value} signups`}</title>
+                      </circle>
+                    ))}
+                  </>
+                );
+              })()}
+            </svg>
             <div className="mt-2 flex gap-1.5">
               {points.map((point, i) => (
                 <p
