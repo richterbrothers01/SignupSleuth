@@ -27,9 +27,14 @@ function dayIndex(iso: string, now: Date): number {
 export default function SignupBars({
   signups,
   totalClicks,
+  showConversion = false,
 }: {
   signups: SignupRecord[];
   totalClicks: number;
+  // Phone dashboard only: a third box, an exact duplicate of the
+  // Clicks box (same style, spring slide, sparkline) labelled
+  // Conversion rate. Analytics/PC keep the original two boxes.
+  showConversion?: boolean;
 }) {
   // "now" is read only after mount (useEffect), never during render:
   // Next.js prerendering errors on `new Date()` in a Client Component.
@@ -54,25 +59,38 @@ export default function SignupBars({
   const [activeIdx, setActiveIdx] = useState(0);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
+  const statCount = showConversion ? 3 : 2;
   useEffect(() => {
     const interval = setInterval(() => {
-      setActiveIdx((prev) => (prev === 0 ? 1 : 0));
+      setActiveIdx((prev) => (prev + 1) % statCount);
     }, 3000);
     return () => clearInterval(interval);
-  }, []);
+  }, [statCount]);
 
   const stats = [
     { label: "Signups", value: String(totalSignups), trend: "this week" },
     { label: "Clicks", value: String(totalClicks), trend: "this week" },
+    ...(showConversion
+      ? [
+          {
+            label: "Conversion rate",
+            value:
+              totalClicks > 0
+                ? `${((totalSignups / totalClicks) * 100).toFixed(1)}%`
+                : "—",
+            trend: "this week",
+          },
+        ]
+      : []),
   ];
 
   return (
     <div className="flex h-full w-full flex-col gap-3.5 justify-between">
-      <div className="flex gap-4 pt-[0.625rem] pr-[0.625rem] pb-0.5 pl-0.5">
+      <div className={cn("flex pt-[0.625rem] pr-[0.625rem] pb-0.5 pl-0.5", showConversion ? "gap-2.5" : "gap-4")}>
         {stats.map((s, i) => {
           const isActive = i === activeIdx || hoveredIdx === i;
           return (
-            <div key={s.label} className="relative h-[76px] flex-1 select-none">
+            <div key={s.label} className={cn("relative flex-1 select-none", showConversion ? "h-[96px]" : "h-[76px]")}>
               <div
                 className="absolute inset-0 rounded-xl border border-white/10 bg-white/5 text-white/10"
                 style={{
@@ -81,7 +99,12 @@ export default function SignupBars({
                 }}
               />
               <motion.div
-                className="absolute inset-0 flex h-full w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#171717] p-3"
+                className={cn(
+                  "absolute inset-0 flex h-full w-full cursor-pointer rounded-xl border border-white/10 bg-[#171717]",
+                  showConversion
+                    ? "flex-col items-start justify-between gap-1 p-2.5"
+                    : "items-center justify-between gap-3 p-3"
+                )}
                 animate={{
                   x: isActive ? "0.5rem" : "0rem",
                   y: isActive ? "-0.5rem" : "0rem",
@@ -91,7 +114,7 @@ export default function SignupBars({
                 onMouseLeave={() => setHoveredIdx(null)}
               >
                 <div className="flex min-w-0 flex-col">
-                  <span className="font-mono text-[8px] tracking-widest text-white/50 uppercase leading-none">
+                  <span className={cn("font-mono text-[8px] text-white/50 uppercase leading-none whitespace-nowrap", showConversion ? "tracking-wide" : "tracking-widest")}>
                     {s.label}
                   </span>
                   <span className="mt-1.5 font-mono text-base font-bold text-white leading-none tracking-tight">
@@ -101,7 +124,7 @@ export default function SignupBars({
                     {s.trend}
                   </span>
                 </div>
-                <div className="flex h-6 w-12 shrink-0 items-center justify-center">
+                <div className={cn("flex shrink-0 items-center justify-center", showConversion ? "h-5 w-10 self-end" : "h-6 w-12")}>
                   <svg className="h-full w-full overflow-visible" viewBox="0 0 48 24">
                     <motion.path
                       d={

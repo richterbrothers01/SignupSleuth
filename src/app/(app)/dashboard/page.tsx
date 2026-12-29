@@ -8,9 +8,8 @@ import OnboardingCard from "@/components/dashboard/OnboardingCard";
 import CreateLinkCard from "@/components/dashboard/CreateLinkCard";
 import LinksTable from "@/components/dashboard/LinksTable";
 import ConnectSiteCard from "@/components/dashboard/ConnectSiteCard";
-import SignupsSection from "@/components/dashboard/SignupsSection";
+import SignupsSection, { SignupActivityCard } from "@/components/dashboard/SignupsSection";
 import DashboardUserChip from "@/components/dashboard/DashboardUserChip";
-import MobileMinimalOverview from "@/components/dashboard/MobileMinimalOverview";
 import { usePageReady } from "@/components/dashboard/page-ready";
 import { isClerkConfigured } from "@/lib/clerk";
 import { FREE_LINK_LIMIT, type LinkRecord, type SignupRecord } from "@/lib/types";
@@ -86,37 +85,6 @@ export default function DashboardPage() {
     return best ? { name: best.name || best.code, count: bestCount } : null;
   }, [links, signups]);
 
-  // Minimal phone graph: signups per day, last 7 days. "now" is read
-  // in an effect (never during render) for Next.js prerendering.
-  const [now, setNow] = useState<Date | null>(null);
-  useEffect(() => {
-    setNow(new Date());
-  }, []);
-  const signupSeries = useMemo(() => {
-    if (!now) return [];
-    const days: { label: string; value: number; key: string }[] = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(now);
-      d.setHours(0, 0, 0, 0);
-      d.setDate(d.getDate() - i);
-      days.push({
-        key: `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`,
-        label: d.toLocaleDateString("en-US", { weekday: "narrow" }),
-        value: 0,
-      });
-    }
-    const byKey = new Map(days.map((d) => [d.key, d]));
-    for (const s of signups) {
-      const created = new Date(s.created_at);
-      if (Number.isNaN(created.getTime())) continue;
-      const bucket = byKey.get(
-        `${created.getFullYear()}-${created.getMonth()}-${created.getDate()}`
-      );
-      if (bucket) bucket.value += 1;
-    }
-    return days.map(({ label, value }) => ({ label, value }));
-  }, [signups, now]);
-
   const progress = useMemo(
     () => ({
       hasLink: links.length > 0,
@@ -173,26 +141,16 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Phone: minimal flat overview, no gradient hero. Connect your
-          site sits below it. PC keeps the stats grid underneath. */}
+      {/* Phone: the exact Signup activity card copied from Analytics
+          (same shared component, same UI/animation), plus the third
+          Conversion rate box. Connect your site sits below it.
+          PC keeps the stats grid underneath, unchanged. */}
       {!loading && !linksView && (
-        <MobileMinimalOverview
-          signupsTraced={signups.length}
-          clicks={totalClicks}
-          conversion={
-            totalClicks > 0
-              ? `${((signups.length / totalClicks) * 100).toFixed(1)}%`
-              : "—"
-          }
-          linksCount={links.length}
-          linksLimit={FREE_LINK_LIMIT}
-          series={signupSeries}
-          seriesTitle="Signup activity"
-          seriesCaption={
-            topPost
-              ? `Last 7 days · Top: ${topPost.name}`
-              : "Last 7 days"
-          }
+        <SignupActivityCard
+          signups={signups}
+          totalClicks={totalClicks}
+          showConversion
+          className="mb-4 md:hidden"
         />
       )}
 

@@ -159,21 +159,7 @@ export default function SignupsSection({
       </motion.section>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <motion.section
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25, ease: "easeOut", delay: 0.05 }}
-          aria-label="Signup activity"
-          className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-sm sm:p-6"
-        >
-          <h3 className="text-base font-bold tracking-tight">Signup activity</h3>
-          <p className="mt-1 text-xs text-white/50">
-            Signups and clicks per post, live, for this week.
-          </p>
-          <div className="mt-4 h-[260px]">
-            <SignupBars signups={signups} totalClicks={totalClicks} />
-          </div>
-        </motion.section>
+        <SignupActivityCard signups={signups} totalClicks={totalClicks} />
 
         <motion.section
           initial={{ opacity: 0, y: 12 }}
@@ -268,5 +254,48 @@ export default function SignupsSection({
         </motion.section>
       </div>
     </div>
+  );
+}
+
+/**
+ * The exact Signup activity card from Analytics, shared verbatim.
+ * Analytics renders it with the original two boxes; the phone
+ * dashboard renders this same component with showConversion, which
+ * adds the third Conversion rate box. One component, no recreation.
+ */
+export function SignupActivityCard({
+  signups,
+  totalClicks,
+  showConversion = false,
+  className,
+}: {
+  signups: SignupRecord[];
+  totalClicks: number;
+  showConversion?: boolean;
+  className?: string;
+}) {
+  return (
+    <motion.section
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.25, ease: "easeOut", delay: 0.05 }}
+      aria-label="Signup activity"
+      className={cn(
+        "rounded-2xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-sm sm:p-6",
+        className
+      )}
+    >
+      <h3 className="text-base font-bold tracking-tight">Signup activity</h3>
+      <p className="mt-1 text-xs text-white/50">
+        Signups and clicks per post, live, for this week.
+      </p>
+      <div className="mt-4 h-[260px]">
+        <SignupBars
+          signups={signups}
+          totalClicks={totalClicks}
+          showConversion={showConversion}
+        />
+      </div>
+    </motion.section>
   );
 }
