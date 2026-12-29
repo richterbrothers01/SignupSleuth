@@ -769,28 +769,31 @@ html[data-theme="light"] .ss-tidy-search-icon { fill: rgba(36, 48, 28, 0.6); }
   .ss-auth-root {
     /* Same PC gradient, bright end pulled inside the visible area so
        the vivid part actually shows on phone like it does on PC. */
-    background: linear-gradient(150deg, #0a0f0a 0%, #12211a 32%, #1d3a24 55%, #4a7c1e 82%, #87b027 100%);
+    background: linear-gradient(150deg, #0a0f0a 0%, #12211a 28%, #1d3a24 48%, #4a7c1e 68%, #87b027 84%, #dc2626 100%);
   }
   .ss-auth-top {
     height: auto; flex-direction: column; align-items: flex-start;
-    gap: 0; padding: 20px 24px 76px; background-image: none !important;
+    gap: 0; padding: 14px 20px 48px; background-image: none !important;
     overflow: visible;
   }
   .ss-auth-back { margin-bottom: 6px; }
   .ss-auth-top > .absolute { display: none; }
-  .ss-auth-hero { display: block; margin-top: 28px; overflow: hidden; }
+  .ss-auth-logo, .ss-auth-name { display: none; }
+  .ss-auth-theme { top: -58px; right: 16px; z-index: 20; }
+  .ss-auth-theme button { border-radius: 999px; border-color: rgba(255,255,255,0.35); background: rgba(0,0,0,0.28); color: #fff; backdrop-filter: blur(6px); }
+  .ss-auth-hero { display: block; margin-top: 12px; overflow: hidden; }
   .ss-auth-hero-title {
-    display: block; font-size: 40px; font-weight: 600; line-height: 1.08;
+    display: block; font-size: 32px; font-weight: 600; line-height: 1.08;
     letter-spacing: -0.02em; color: #fff;
     animation: ss-auth-text-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
   .ss-auth-hero-sub {
-    display: block; margin-top: 10px; font-size: 14px; color: rgba(255,255,255,0.65);
+    display: block; margin-top: 6px; font-size: 13px; color: rgba(255,255,255,0.65);
     animation: ss-auth-text-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
   }
   .ss-auth-sheet {
     flex: 1; justify-content: flex-start; margin-top: -32px;
-    border-radius: 32px 32px 0 0; padding: 28px 24px 40px;
+    border-radius: 32px 32px 0 0; padding: 20px 20px 24px;
     background: #101010; color: #fff;
     animation: ss-auth-sheet-up 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
@@ -800,17 +803,17 @@ html[data-theme="light"] .ss-tidy-search-icon { fill: rgba(36, 48, 28, 0.6); }
   .ss-auth-oauth { order: -1; }
   .ss-auth-oauth::after {
     content: "- or -"; display: block; text-align: center;
-    margin: 16px 0 4px; font-size: 13px; opacity: 0.55;
+    margin: 10px 0 2px; font-size: 13px; opacity: 0.55;
   }
   .ss-auth-oauth > div { margin-top: 0 !important; }
   .ss-auth-oauth button {
-    border-radius: 999px; padding: 14px; background: transparent;
+    border-radius: 999px; padding: 11px; background: transparent;
     border: 1px solid rgba(128,128,128,0.45);
   }
   html[data-theme="light"] .ss-auth-oauth button { color: #101010; }
   .ss-auth-sheet label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .ss-auth-sheet input:not([type="checkbox"]) {
-    border-radius: 14px; border: none; padding: 15px 16px;
+    border-radius: 14px; border: none; padding: 12px 16px;
     background: rgba(128,128,128,0.22);
   }
   html[data-theme="light"] .ss-auth-sheet input:not([type="checkbox"]) {
@@ -818,9 +821,12 @@ html[data-theme="light"] .ss-tidy-search-icon { fill: rgba(36, 48, 28, 0.6); }
   }
   html[data-theme="light"] .ss-auth-sheet input::placeholder { color: rgba(16,16,16,0.45); }
   .ss-auth-sheet form button[type="submit"] {
-    border-radius: 999px; padding: 16px; background: #ffffff; color: #101010;
+    border-radius: 999px; padding: 13px; background: #ffffff; color: #101010;
     font-size: 15px;
   }
+  .ss-auth-sheet form { gap: 12px; }
+  .ss-auth-sheet .mt-10 { margin-top: 16px; }
+  .ss-auth-sheet .mt-6 { margin-top: 12px; }
   html[data-theme="light"] .ss-auth-sheet form button[type="submit"] {
     background: #101010; color: #ffffff;
   }

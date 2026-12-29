@@ -203,7 +203,7 @@ export default function AuthShell({
         <Link href="/" aria-label="SignupSleuth home" className="ss-auth-logo relative z-10 flex items-center gap-3">
           <LogoMark className="h-8 w-8" />
         </Link>
-        <span className="relative z-10 font-mono text-sm font-bold tracking-widest uppercase">
+        <span className="ss-auth-name relative z-10 font-mono text-sm font-bold tracking-widest uppercase">
           SignupSleuth
         </span>
         <span className="ss-auth-hero relative z-10">
@@ -251,7 +251,7 @@ export default function AuthShell({
 
       {/* Right form panel */}
       <div className="ss-auth-sheet relative flex w-full flex-col items-center justify-center p-6 sm:p-12 lg:w-1/2">
-        <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+        <div className="ss-auth-theme absolute top-4 right-4 sm:top-6 sm:right-6">
           <ThemeToggle />
         </div>
         <motion.div
