@@ -13,14 +13,14 @@ import { cn } from "@/lib/utils";
 export function SkeletonBar({ className }: { className?: string }) {
   return (
     <span aria-hidden="true" className={cn("relative block overflow-hidden rounded-md bg-white/10", className)}>
-      <motion.span aria-hidden="true" className="absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-primary/15 to-transparent" animate={{ x: ["-120%", "260%"] }} transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }} />
+      <motion.span aria-hidden="true" className="ss-skeleton-shimmer absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-primary/15 to-transparent" animate={{ x: ["-120%", "260%"] }} transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }} />
     </span>
   );
 }
 
 function Shell({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease: "easeOut" }} aria-busy="true" className="dark text-white">
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease: "easeOut" }} aria-busy="true" className="ss-skeleton dark text-white">
       <span className="sr-only" role="status">{label}</span>
       <div aria-hidden="true">{children}</div>
     </motion.div>

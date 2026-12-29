@@ -861,3 +861,30 @@ html[data-theme="light"] .ss-tidy-search-icon { fill: rgba(36, 48, 28, 0.6); }
 @media (min-width: 768px) {
   .ss-auth-back { display: none; }
 }
+
+/* Phone: no app gradient anywhere (29 Dec 2026). Flat background on
+   every app page incl. loading skeletons; skeleton shapes only, no
+   shimmer gradient. Auth hero gradient is separate and stays.
+   PC untouched (gradient layer was already md:hidden). */
+@media (max-width: 767px) {
+  .ss-mobile-gradient { display: none !important; }
+  .ss-app-shell { background: #101010; background-image: none; }
+  html[data-theme="light"] .ss-app-shell { background: #e6eae1; }
+  .ss-skeleton-shimmer { display: none !important; }
+  .ss-skeleton .rounded-2xl { backdrop-filter: none; }
+}
+@media (max-width: 767px) {
+  /* Flat cards everywhere on phone, incl. Analytics signup activity:
+     no translucent-over-gradient look, no chart area gradient. */
+  .ss-app-shell main section,
+  .ss-app-shell main .rounded-2xl {
+    background-color: #171717;
+    background-image: none;
+    backdrop-filter: none;
+  }
+  html[data-theme="light"] .ss-app-shell main section,
+  html[data-theme="light"] .ss-app-shell main .rounded-2xl {
+    background-color: #ffffff;
+  }
+  .ss-app-shell .recharts-area-area { fill: rgba(132, 204, 22, 0.12) !important; }
+}
