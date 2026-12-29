@@ -767,3 +767,18 @@ test("link deletion disabled and first-link hint gates", () => {
   const signupsApi = readFileSync(new URL("../src/app/api/signups/route.ts", import.meta.url), "utf8");
   assert.match(signupsApi, /A short link code is required/);
 });
+
+test("double-count regression: different attemptIds, same dedupeKey = one signup", async () => {
+  delete process.env.DATABASE_URL;
+  const store = getStore();
+  const user = "dedupe-user-" + Math.random();
+  const link = await store.createLink({ destination: "https://example.com/signup", name: "D", channel: "Other" }, user);
+  const key = "hash-" + Math.random();
+  await store.recordSignup(link.code, "link", crypto.randomUUID(), { dedupeKey: key });
+  await store.recordSignup(link.code, "link", crypto.randomUUID(), { dedupeKey: key });
+  await store.recordSignup(link.code, "link", null, { dedupeKey: key });
+  assert.equal((await store.listSignups(user)).filter((x) => x.link_code === link.code).length, 1);
+  const src = readFileSync(new URL("../public/snippet.js", import.meta.url), "utf8");
+  assert.match(src, /attemptId: sharedAttemptId\(\)/, "armed pending shares ss_attempt_id");
+  assert.doesNotMatch(src, /pending = \{ code: code, attemptId: uuid\(\)/);
+});

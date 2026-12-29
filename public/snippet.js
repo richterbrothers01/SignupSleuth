@@ -127,8 +127,16 @@
     var lag = Date.now() - at;
     return lag >= 0 && lag <= 90 * 86400000 ? lag : undefined;
   }
+  function sharedAttemptId() {
+    var id = lsGet("ss_attempt_id");
+    if (!id) { id = uuid(); lsSet("ss_attempt_id", id); }
+    return id;
+  }
   function report(attemptId, selfReport) {
     var code = readCode();
+    // ONE attempt id for every path (armed form, OAuth click,
+    // reportSignup, dashboard): different ids = double count.
+    attemptId = attemptId || sharedAttemptId();
     if (!code || reported) return Promise.resolve(false);
     reported = true;
     clearPending();
@@ -148,7 +156,7 @@
         // the live attribution so a second signup is never double-tagged.
         lsSet("ss_last_ref", code);
         lsSet("ss_last_ref_at", String(Date.now()));
-        lsRemove(CODE_KEY); lsRemove("ss_ref_at"); lsRemove("ss_attempt_id");
+        lsRemove(CODE_KEY); lsRemove("ss_ref_at"); lsRemove("ss_attempt_id"); lsRemove("ss_oauth_started");
         return true;
       }
       reported = false; return false;
@@ -262,8 +270,8 @@
     var code = readCode();
     if (!code || reported) return null;
     var existing = getPending();
-    if (existing && Date.now() - (existing.time || 0) < 5 * 60 * 1000) return existing;
-    var pending = { code: code, attemptId: uuid(), time: Date.now() };
+    if (existing && Date.now() - (existing.time || 0) < 5 * 60 * 1000) { existing.attemptId = sharedAttemptId(); return existing; }
+    var pending = { code: code, attemptId: sharedAttemptId(), time: Date.now() };
     setPending(pending);
     watchForSuccess(pending);
     return pending;

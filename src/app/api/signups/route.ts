@@ -172,10 +172,18 @@ export async function POST(request: NextRequest) {
     }
 
     const store = getStore();
+    const ua = request.headers.get("user-agent") ?? "";
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(`${ip}|${ua}|${linkCode}`)
+    );
+    const dedupeKey = [...new Uint8Array(digest)]
+      .map((b) => b.toString(16).padStart(2, "0")).join("");
     const signup = await store.recordSignup(linkCode, sourceValue, attemptValue, {
       lagMs: lagValue,
       selfReport: selfReportValue,
       siteHost: siteHostValue,
+      dedupeKey,
     });
     return cors(NextResponse.json({ signup }, { status: 201 }));
   } catch (err) {

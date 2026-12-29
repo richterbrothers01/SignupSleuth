@@ -134,6 +134,8 @@ export interface SignupExtra {
   lagMs?: number | null;
   selfReport?: string | null;
   siteHost?: string | null;
+  /** Server-computed hash(ip|ua|code): idempotency across paths. */
+  dedupeKey?: string | null;
 }
 
 export interface ActivationRecord {
@@ -464,6 +466,8 @@ function ensureSchema(sql: Sql): Promise<boolean> {
         `alter table signups add column if not exists lag_ms bigint`,
         `alter table signups add column if not exists self_report text`,
         `alter table signups add column if not exists site_host text`,
+        `alter table signups add column if not exists dedupe_key text`,
+        `create unique index if not exists signups_dedupe_uidx on signups (dedupe_key) where dedupe_key is not null`,
         `alter table settings add column if not exists alert_webhook_url text not null default ''`,
         `alter table settings add column if not exists weekly_report boolean not null default false`,
         `create table if not exists activations (
@@ -875,11 +879,29 @@ const neonStore: Store = {
     const lagMs = extra?.lagMs ?? null;
     const selfReport = extra?.selfReport ?? null;
     const siteHost = extra?.siteHost ?? null;
+    // Idempotent across ALL paths: even if two reports carry
+    // different attemptIds (snippet auto-detect + OAuth finalize),
+    // same browser/IP/code inside 10 minutes is ONE signup.
+    const dedupeBase = extra?.dedupeKey ?? null;
+    const dedupeKey = dedupeBase
+      ? `${dedupeBase}:${Math.floor(Date.now() / 600_000)}`
+      : null;
+    if (migrated && dedupeBase) {
+      const recent = (await sql`
+        select * from signups
+        where link_code = ${code}
+          and dedupe_key like ${dedupeBase + ":%"}
+          and created_at > now() - interval '10 minutes'
+        order by created_at desc limit 1
+      `) as SignupRow[];
+      if (recent.length > 0) return toSignupRecord(recent[0]);
+    }
     const plainInsert = async (): Promise<SignupRow[]> =>
       migrated
         ? ((await sql`
-        insert into signups (link_code, source, attempt_id, lag_ms, self_report, site_host)
-        values (${code}, ${source}, ${attemptId ?? null}, ${lagMs}, ${selfReport}, ${siteHost})
+        insert into signups (link_code, source, attempt_id, lag_ms, self_report, site_host, dedupe_key)
+        values (${code}, ${source}, ${attemptId ?? null}, ${lagMs}, ${selfReport}, ${siteHost}, ${dedupeKey})
+        on conflict do nothing
         returning *
       `) as SignupRow[])
         : ((await sql`
@@ -896,9 +918,9 @@ const neonStore: Store = {
         try {
           rows = migrated
             ? ((await sql`
-            insert into signups (link_code, source, attempt_id, lag_ms, self_report, site_host)
-            values (${code}, ${source}, ${attemptId}, ${lagMs}, ${selfReport}, ${siteHost})
-            on conflict (attempt_id) where attempt_id is not null do nothing
+            insert into signups (link_code, source, attempt_id, lag_ms, self_report, site_host, dedupe_key)
+            values (${code}, ${source}, ${attemptId}, ${lagMs}, ${selfReport}, ${siteHost}, ${dedupeKey})
+            on conflict do nothing
             returning *
           `) as SignupRow[])
             : ((await sql`
@@ -928,7 +950,7 @@ const neonStore: Store = {
           // Conflict: this attempt was already recorded. Return the
           // original row so the caller sees the same signup.
           const existing = (await sql`
-            select * from signups where attempt_id = ${attemptId}
+            select * from signups where attempt_id = ${attemptId} or dedupe_key = ${dedupeKey}
           `) as SignupRow[];
           if (existing.length > 0) return toSignupRecord(existing[0]);
           // Raced with a retract that deleted it: record it fresh.
@@ -936,6 +958,12 @@ const neonStore: Store = {
         }
       } else {
         rows = await plainInsert();
+        if (rows.length === 0 && dedupeKey) {
+          const existing = (await sql`
+            select * from signups where dedupe_key = ${dedupeKey}
+          `) as SignupRow[];
+          if (existing.length > 0) return toSignupRecord(existing[0]);
+        }
       }
     } catch (error) {
       throw new Error(
@@ -1541,6 +1569,16 @@ const memoryStore: Store = {
         if (existing) return existing;
       }
     }
+    if (extra?.dedupeKey) {
+      for (const state of memoryUsers.values()) {
+        const existing = state.signups.find(
+          (x) => x.link_code === code &&
+            (x as { dedupe_key?: string }).dedupe_key === extra.dedupeKey &&
+            Date.now() - Date.parse(x.created_at) < 600_000
+        );
+        if (existing) return existing;
+      }
+    }
     const record: SignupRecord = {
       id: randomId(),
       link_code: code,
@@ -1551,6 +1589,7 @@ const memoryStore: Store = {
       site_host: extra?.siteHost ?? null,
       created_at: new Date().toISOString(),
     };
+    (record as { dedupe_key?: string }).dedupe_key = extra?.dedupeKey ?? undefined;
     const found = findMemoryLink(code);
     if (found) {
       getMemoryUser(found.userId).signups.unshift(record);
