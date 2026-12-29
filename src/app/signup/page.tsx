@@ -29,6 +29,11 @@ import {
   usernameError,
 } from "@/lib/username";
 import { useStuckBusyReset } from "@/components/auth/use-stuck-busy";
+import {
+  generatedUsername,
+  OAUTH_ONBOARDING_PENDING_KEY,
+  OAUTH_ONBOARDING_STAGE_KEY,
+} from "@/lib/oauth-onboarding";
 import { useOtpAttempts } from "@/components/auth/use-otp-attempts";
 import {
   friendlyClerkError,
@@ -173,10 +178,21 @@ function SignupForm() {
     }
     if (signUp.status === "complete") {
       finishHandled.current = true;
+      // Brand-new OAuth account: dashboard slide blocks ask for
+      // username, then password (see OAuthOnboarding).
+      if (signUp.verifications?.externalAccount) {
+        try {
+          window.localStorage.setItem(OAUTH_ONBOARDING_PENDING_KEY, "1");
+          window.localStorage.setItem(OAUTH_ONBOARDING_STAGE_KEY, "username");
+        } catch {
+          // Dashboard also catches brand-new OAuth accounts by age.
+        }
+      }
       void finalizeAndGo();
       return;
     }
     if (signUp.status === "missing_requirements" && signUp.emailAddress) {
+      finishHandled.current = true;
       if (signUp.firstName)
         setName(
           signUp.firstName
@@ -185,11 +201,53 @@ function SignupForm() {
             .trim()
             .slice(0, NAME_MAX)
         );
-      setFinishMode(true);
-      finishHandled.current = true;
+      // Continue with Google/Apple lands on the dashboard directly
+      // (30 Dec 2026): Clerk needs a username to complete, so fill a
+      // generated one now and let the dashboard slide blocks ask the
+      // user to set their real username, then a password.
+      void autoFinishOAuth();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchStatus, isSignedIn, signUp?.status, signUp?.emailAddress]);
+
+  /**
+   * Finish a Google/Apple sign-up without stopping the user: fill a
+   * generated username (retrying on collision), flag the dashboard
+   * onboarding blocks, and go straight to the dashboard. Only if
+   * every attempt fails does the manual finish form appear.
+   */
+  const autoFinishOAuth = async () => {
+    const cleanName = (signUp.firstName ?? "")
+      .replace(NAME_ALLOWED_RE, "")
+      .replace(/ {2,}/g, " ")
+      .trim()
+      .slice(0, NAME_MAX);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const candidate = generatedUsername(
+        signUp.emailAddress,
+        Date.now() + attempt * 7919
+      );
+      const { error: updateError } = await signUp.update({
+        ...(nameError(cleanName) === null ? { firstName: cleanName } : {}),
+        username: candidate,
+      });
+      if (updateError) continue;
+      if (signUp.status === "complete") {
+        try {
+          window.localStorage.setItem(OAUTH_ONBOARDING_PENDING_KEY, "1");
+          window.localStorage.setItem(OAUTH_ONBOARDING_STAGE_KEY, "username");
+        } catch {
+          // Dashboard also catches brand-new OAuth accounts by age.
+        }
+        await finalizeAndGo();
+        return;
+      }
+      break;
+    }
+    // Auto-finish could not complete (e.g. Clerk wants an email code):
+    // fall back to the manual finish form instead of stalling.
+    setFinishMode(true);
+  };
 
   /** Activate the finished sign-up and go to the dashboard. */
   const finalizeAndGo = async () => {

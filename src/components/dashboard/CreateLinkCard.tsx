@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { ANGLE_PRESETS, CHANNELS, FORMAT_PRESETS, FREE_LINK_LIMIT, type Channel, type LinkRecord } from "@/lib/types";
 import CopyButton from "./CopyButton";
+import FirstTimeHint from "@/components/FirstTimeHint";
 import ChannelLogo from "./ChannelLogo";
 
 const CHANNEL_WIDTHS: Record<Channel, number> = {
@@ -202,6 +203,14 @@ export default function CreateLinkCard({
   };
 
   return (
+    <>
+    {/* First key action: first short link created (once, ever). */}
+    <FirstTimeHint
+      hintKey="first-short-link"
+      when={created !== null}
+      title="First short link created"
+      description="Put this link in your post or bio. Every signup through it shows up tagged with that post."
+    />
     <motion.section
       id="create-link"
       initial={{ opacity: 0, y: 12 }}
@@ -441,6 +450,7 @@ export default function CreateLinkCard({
         )}
       </form>
     </motion.section>
+    </>
   );
 }
 

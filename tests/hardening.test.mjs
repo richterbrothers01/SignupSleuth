@@ -691,3 +691,60 @@ test("snippet: lag, unknown, activation, self-report, still no input values", ()
   assert.match(src, /siteHost/);
   assert.doesNotMatch(src, /\.value\b(?!\s*\|\|)/);
 });
+
+const { createHintQueue, hintSeenKey } = await import(
+  "../src/lib/first-time-hint.ts"
+);
+const {
+  generatedUsername,
+  shouldShowOAuthOnboarding,
+  passwordSlideReady,
+} = await import("../src/lib/oauth-onboarding.ts");
+
+test("first-time hint: one at a time, FIFO queue, seen key", () => {
+  const q = createHintQueue();
+  assert.equal(q.active(), null);
+  assert.equal(q.enqueue("a"), true);
+  assert.equal(q.enqueue("b"), true);
+  assert.equal(q.enqueue("a"), false, "no duplicate queue entries");
+  assert.equal(q.active(), "a", "only front hint shows");
+  assert.equal(q.remove("a"), "b", "next hint takes over");
+  assert.equal(q.active(), "b");
+  assert.equal(q.remove("b"), null);
+  assert.equal(hintSeenKey("first-short-link"), "app_hint_seen:first-short-link");
+});
+
+test("oauth onboarding: generated username valid, decision gates", () => {
+  for (const src of ["pc.purneshwar@gmail.com", "ab@x.com", "", null]) {
+    assert.match(generatedUsername(src, 123456), /^[A-Za-z0-9]{3,20}$/);
+  }
+  const base = {
+    hasExternalAccount: true,
+    passwordEnabled: false,
+    createdAtMs: 1_000_000,
+    nowMs: 1_060_000,
+    pendingFlag: false,
+    doneFlag: false,
+  };
+  assert.equal(shouldShowOAuthOnboarding(base), true, "brand-new Google");
+  assert.equal(
+    shouldShowOAuthOnboarding({ ...base, nowMs: base.createdAtMs + 16 * 60_000 }),
+    false,
+    "returning user, no flag"
+  );
+  assert.equal(
+    shouldShowOAuthOnboarding({ ...base, nowMs: base.createdAtMs + 16 * 60_000, pendingFlag: true }),
+    true,
+    "pending flag from OAuth finish"
+  );
+  assert.equal(shouldShowOAuthOnboarding({ ...base, doneFlag: true }), false);
+  assert.equal(shouldShowOAuthOnboarding({ ...base, passwordEnabled: true }), false);
+  assert.equal(shouldShowOAuthOnboarding({ ...base, hasExternalAccount: false }), false);
+});
+
+test("oauth onboarding: password continue needs all three perfect", () => {
+  assert.equal(passwordSlideReady({ rulesValid: true, confirmMatches: true, notRobot: true }), true);
+  assert.equal(passwordSlideReady({ rulesValid: false, confirmMatches: true, notRobot: true }), false);
+  assert.equal(passwordSlideReady({ rulesValid: true, confirmMatches: false, notRobot: true }), false);
+  assert.equal(passwordSlideReady({ rulesValid: true, confirmMatches: true, notRobot: false }), false);
+});

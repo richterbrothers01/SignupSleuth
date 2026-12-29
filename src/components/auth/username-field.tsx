@@ -32,6 +32,8 @@ interface UsernameFieldProps {
   onAvailabilityChange?: (available: boolean | null) => void;
   autoComplete?: string;
   placeholder?: string;
+  /** The signed-in user's own username: never reported as taken. */
+  currentUsername?: string;
 }
 
 export default function UsernameField({
@@ -42,6 +44,7 @@ export default function UsernameField({
   onAvailabilityChange,
   autoComplete = "username",
   placeholder = "Pick a username",
+  currentUsername,
 }: UsernameFieldProps) {
   const [status, setStatus] = useState<Availability>("idle");
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -49,6 +52,12 @@ export default function UsernameField({
   availabilityRef.current = onAvailabilityChange;
 
   useEffect(() => {
+    if (currentUsername && value === currentUsername) {
+      setStatus("available");
+      setSuggestions([]);
+      availabilityRef.current?.(true);
+      return;
+    }
     if (!USERNAME_RE.test(value)) {
       setStatus("idle");
       setSuggestions([]);
@@ -87,7 +96,7 @@ export default function UsernameField({
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [value]);
+  }, [value, currentUsername]);
 
   const handleChange = (raw: string) => {
     // Strip anything that is not a letter or number, and cap at 20
@@ -120,7 +129,7 @@ export default function UsernameField({
       )}
       {status === "available" && (
         <p className="text-[12px] font-medium text-primary">
-          ✓ {value} is available
+          ✓ {value} {currentUsername && value === currentUsername ? "is yours" : "is available"}
         </p>
       )}
       {status === "taken" && (

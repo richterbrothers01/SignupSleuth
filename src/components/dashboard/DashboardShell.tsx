@@ -14,6 +14,7 @@ import CommandPalette from "@/components/command/CommandPalette";
 import DashboardSidebar from "./DashboardSidebar";
 import MobileTabBar from "./MobileChassis";
 import OAuthAttribution from "./OAuthAttribution";
+import OAuthOnboarding from "./OAuthOnboarding";
 import { PageReadyContext } from "./page-ready";
 import {
   AnalyticsSkeleton,
@@ -240,6 +241,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
     <div className="dark ss-app-shell relative min-h-screen overflow-x-hidden bg-[#101010] text-white">
       <div aria-hidden="true" className="ss-mobile-gradient pointer-events-none fixed inset-0 z-0 md:hidden" />
       {isClerkConfigured && <OAuthAttribution />}
+      {isClerkConfigured && <OAuthOnboarding />}
       <AnimatePresence>
         {mobileOpen && (
           <motion.div
