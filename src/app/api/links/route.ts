@@ -19,7 +19,7 @@ import {
 /**
  * Every handler here requires a Clerk session. No session → 401, no
  * data. The caller's userId scopes every store call, so one account can
- * only ever see, create or delete its own links. (28 Nov 2026: these
+ * only ever see or create its own links; links cannot be deleted. (28 Nov 2026: these
  * routes had no auth check at all, and listLinks returned every
  * account's links to any caller.)
  */
@@ -55,55 +55,14 @@ export async function GET() {
   }
 }
 
-export async function DELETE(request: NextRequest) {
-  const userId = await requireUserId();
-  if (!userId) {
-    return NextResponse.json(
-      { error: "You need to be signed in." },
-      { status: 401 }
-    );
-  }
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "Request body must be valid JSON." },
-      { status: 400 }
-    );
-  }
-
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json(
-      { error: "Request body must be an object." },
-      { status: 400 }
-    );
-  }
-
-  // Whitelist: only `code` is read. Extra fields (role, plan, admin,
-  // __proto__, …) are ignored, never merged into an object.
-  const { code } = body as { code?: unknown };
-  if (typeof code !== "string" || code.trim().length === 0) {
-    return NextResponse.json(
-      { error: "code must be a non-empty string." },
-      { status: 400 }
-    );
-  }
-
-  try {
-    const store = getStore();
-    const deleted = await store.deleteLink(code.trim(), userId);
-    if (!deleted) {
-      return NextResponse.json(
-        { error: "No link exists with that code." },
-        { status: 404 }
-      );
-    }
-    return NextResponse.json({ deleted: true, code: code.trim() });
-  } catch (err) {
-    return apiError("DELETE /api/links", err, "Could not delete link.");
-  }
+export async function DELETE() {
+  // Short links cannot be deleted (30 Dec 2026): attribution history
+  // must never be wiped by removing a link. No UI offers it and the
+  // API refuses it outright.
+  return NextResponse.json(
+    { error: "Short links cannot be deleted." },
+    { status: 405, headers: { Allow: "GET, POST, PATCH" } }
+  );
 }
 
 export async function POST(request: NextRequest) {

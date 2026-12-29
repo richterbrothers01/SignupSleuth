@@ -27,58 +27,12 @@ export function channelBadgeClass(channel: Channel): string {
 export default function LinksTable({
   links,
   signups,
-  onDeleted,
 }: {
   links: LinkRecord[];
   signups: SignupRecord[];
-  onDeleted?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [channelFilter, setChannelFilter] = useState<Channel | "All">("All");
-  const [confirmCode, setConfirmCode] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState("");
-  // Link ids hidden optimistically while their DELETE is in flight
-  // (and until the parent refresh drops them from `links`). Keyed by
-  // id, not code, so a future link reusing a code is never hidden.
-  // Rolled back (un-hidden) if the request fails.
-  const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(
-    () => new Set()
-  );
-
-  const deleteLink = async (link: LinkRecord) => {
-    setDeleteError("");
-    setConfirmCode(null);
-    setHiddenIds((prev) => new Set(prev).add(link.id));
-    const rollback = () =>
-      setHiddenIds((prev) => {
-        const next = new Set(prev);
-        next.delete(link.id);
-        return next;
-      });
-    try {
-      const res = await fetch("/api/links", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: link.code }),
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        rollback();
-        setDeleteError(
-          typeof data?.error === "string"
-            ? data.error
-            : "Could not delete the link. Try again."
-        );
-        return;
-      }
-      onDeleted?.();
-    } catch {
-      rollback();
-      setDeleteError("Could not reach the server. Check your connection and try again.");
-    }
-  };
-
   const signupCountByCode = useMemo(() => {
     const map = new Map<string, number>();
     for (const s of signups) {
@@ -88,15 +42,11 @@ export default function LinksTable({
     return map;
   }, [signups]);
 
-  const visibleCount = useMemo(
-    () => links.filter((link) => !hiddenIds.has(link.id)).length,
-    [links, hiddenIds]
-  );
+  const visibleCount = links.length;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return links.filter((link) => {
-      if (hiddenIds.has(link.id)) return false;
       if (channelFilter !== "All" && link.channel !== channelFilter) return false;
       if (!q) return true;
       return (
@@ -105,7 +55,7 @@ export default function LinksTable({
         link.code.toLowerCase().includes(q)
       );
     });
-  }, [links, query, channelFilter, hiddenIds]);
+  }, [links, query, channelFilter]);
 
   return (
     <motion.section
@@ -154,12 +104,6 @@ export default function LinksTable({
           ))}
         </div>
       </div>
-
-      {deleteError && (
-        <p className="mt-4 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs leading-relaxed text-red-300">
-          {deleteError}
-        </p>
-      )}
 
       {filtered.length === 0 ? (
         <p className="mt-6 rounded-lg border border-dashed border-white/10 px-4 py-6 text-center text-sm text-white/50">
@@ -218,33 +162,6 @@ export default function LinksTable({
                     {shortUrl}
                   </span>
                   <CopyButton text={shortUrl} label="Copy link" />
-                  {confirmCode === link.code ? (
-                    <span className="inline-flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => deleteLink(link)}
-                        className="inline-flex shrink-0 items-center rounded-md border border-red-500/50 bg-red-500/15 px-2.5 py-1.5 font-mono text-[11px] font-bold tracking-wide text-red-300 transition-all duration-200 hover:bg-red-500/25 active:scale-[0.97]"
-                      >
-                        Confirm delete
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmCode(null)}
-                        className="inline-flex shrink-0 items-center rounded-md border border-white/10 bg-white/5 px-2.5 py-1.5 font-mono text-[11px] font-bold tracking-wide text-white/70 transition-all duration-200 hover:text-white active:scale-[0.97]"
-                      >
-                        Keep
-                      </button>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmCode(link.code)}
-                      aria-label={`Delete link ${link.name || link.code}`}
-                      className="inline-flex shrink-0 items-center rounded-md border border-white/10 bg-white/5 px-2.5 py-1.5 font-mono text-[11px] font-bold tracking-wide text-white/50 transition-all duration-200 hover:border-red-500/50 hover:text-red-300 active:scale-[0.97]"
-                    >
-                      Delete
-                    </button>
-                  )}
                 </div>
                 <p className="mt-1.5 truncate text-xs text-white/40 max-md:whitespace-nowrap" title={link.destination}>
                   Goes to: {link.destination}

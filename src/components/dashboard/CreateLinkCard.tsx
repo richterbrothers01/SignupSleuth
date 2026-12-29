@@ -93,6 +93,7 @@ export default function CreateLinkCard({
   const [hoverChannel, setHoverChannel] = useState<Channel | null>(null);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<CreatedLink | null>(null);
+  const [createdWasFirst, setCreatedWasFirst] = useState(false);
   const [busy, setBusy] = useState(false);
   const [analysis, setAnalysis] = useState<Analysis>({ status: "idle" });
   const analysisSeq = useRef(0);
@@ -153,6 +154,7 @@ export default function CreateLinkCard({
       setError("Type your site domain, like yoursite.com.");
       return;
     }
+    const wasFirstLink = linksUsed === 0;
     setBusy(true);
     try {
       const res = await fetch("/api/links", {
@@ -190,6 +192,7 @@ export default function CreateLinkCard({
             ? (data.connection as { connected: boolean; evidence: string })
             : null,
       });
+      setCreatedWasFirst(wasFirstLink);
       onCreated(data.link as LinkRecord, data.url as string);
       setDestination("");
       setName("");
@@ -207,7 +210,7 @@ export default function CreateLinkCard({
     {/* First key action: first short link created (once, ever). */}
     <FirstTimeHint
       hintKey="first-short-link"
-      when={created !== null}
+      when={created !== null && createdWasFirst}
       title="First short link created"
       description="Put this link in your post or bio. Every signup through it shows up tagged with that post."
     />

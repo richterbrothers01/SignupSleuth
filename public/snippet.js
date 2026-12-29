@@ -42,9 +42,9 @@
  * tied to the same post as their signup, so posts can be ranked by
  * activated users, not raw signups.
  *
- * No stored code? A detected signup is still reported as unknown
- * source with just this site's hostname, so the owner can see the
- * unknown share trend. No page path, no personal data.
+ * No stored code? Nothing is reported. Only signups that came
+ * through a SignupSleuth short link are tracked — logins and
+ * direct/unknown signups are never counted.
  *
  * Google/Apple (OAuth) sign-up leaves your site and returns straight
  * to your app. Because the snippet is site-wide it is already on the
@@ -154,30 +154,8 @@
       reported = false; return false;
     }).catch(function () { reported = false; return false; });
   }
-  // Unknown-source signup: no stored code (cross-device, typed URL).
-  // Hostname only, once per session, so the owner sees unknown trend.
-  function reportUnknown(attemptId) {
-    if (reported || ssGet("ss_unknown_reported")) return Promise.resolve(false);
-    reported = true;
-    ssSet("ss_unknown_reported", "1");
-    clearPending();
-    return fetch(API_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        source: "link",
-        attemptId: attemptId || undefined,
-        siteHost: siteHost(),
-      }),
-    }).then(function (res) {
-      if (!res.ok) { reported = false; ssRemove("ss_unknown_reported"); }
-      return res.ok;
-    }).catch(function () {
-      reported = false; ssRemove("ss_unknown_reported"); return false;
-    });
-  }
   function reportOrUnknown(attemptId) {
-    return readCode() ? report(attemptId) : reportUnknown(attemptId);
+    return readCode() ? report(attemptId) : Promise.resolve(false);
   }
 
   // --- Classification: signup vs login vs neither ---------------------
@@ -223,6 +201,10 @@
 
     // Password reset / change / settings forms are not signups.
     if (/reset|forgot|change password|new password for|settings/.test(label + " " + action + " " + path)) return null;
+    // Hard login signals win outright: a login page often links to
+    // "create account", which must not outscore the login form itself.
+    if (LOGIN_PATH.test(action) || LOGIN_PATH.test(path)) return "login";
+    if (currentPassword && !newPassword) return "login";
     var signupScore = 0, loginScore = 0;
     if (newPassword) signupScore += 5;
     if (passwords >= 2) signupScore += 4; // password + confirm
@@ -244,7 +226,7 @@
   // --- Success / error signals -----------------------------------------
   var SUCCESS_WORDS = [
     "check your email", "verify your email", "confirm your email",
-    "account created", "welcome", "you are in", "signed up",
+    "account created", "you are in", "signed up",
     "registration complete", "successfully created", "thanks for signing up",
   ];
   var ERROR_WORDS = [
@@ -278,7 +260,7 @@
 
   function arm() {
     var code = readCode();
-    if (reported) return null;
+    if (!code || reported) return null;
     var existing = getPending();
     if (existing && Date.now() - (existing.time || 0) < 5 * 60 * 1000) return existing;
     var pending = { code: code, attemptId: uuid(), time: Date.now() };
@@ -360,8 +342,8 @@
 
     // --- fetch/XHR auth endpoints -------------------------------------
     // URL + method + status only; request/response bodies never read.
-    var SIGNUP_ENDPOINT = /(sign[-_]?up|register|registration|create[-_]?account|join)(\/|$|\?)/i;
-    var LOGIN_ENDPOINT = /(log[-_]?in|sign[-_]?in|oauth\/token|session)(\/|$|\?)/i;
+    var SIGNUP_ENDPOINT = /(sign[-_]?ups?|register|registration|create[-_]?account|join)(\/|$|\?)/i;
+    var LOGIN_ENDPOINT = /(log[-_]?ins?|sign[-_]?ins?|oauth\/token|sessions?)(\/|$|\?)/i;
     var AUTH_ENDPOINT = /\/(auth|accounts|identity|users)(\/|$|\?)/i;
     function onAuthResponse(url, method, status) {
       try {
@@ -369,6 +351,7 @@
         if ((method || "GET").toUpperCase() === "GET") return;
         var u = String(url || "");
         if (u.indexOf(ORIGIN) === 0) return; // our own reporting
+        if (LOGIN_ENDPOINT.test(u)) return;
         if (SIGNUP_ENDPOINT.test(u)) {
           var pending = arm() || getPending();
           reportOrUnknown(pending ? pending.attemptId : undefined);
@@ -451,16 +434,15 @@
     window.addEventListener("pagehide", function () {
       var pending = getPending();
       if (!pending || reported) return;
-      if (!pending.code && ssGet("ss_unknown_reported")) return;
+      if (!pending.code) return;
       try {
         if (navigator.sendBeacon) {
           navigator.sendBeacon(API_URL, new Blob([JSON.stringify({
-            code: pending.code || undefined, source: "link",
+            code: pending.code, source: "link",
             attemptId: pending.attemptId,
             lagMs: pending.code ? lagMs() : undefined,
             siteHost: siteHost(),
           })], { type: "application/json" }));
-          if (!pending.code) ssSet("ss_unknown_reported", "1");
         }
       } catch (e) {}
     });
@@ -490,7 +472,7 @@
     reportSignup: function (arg) {
       var attemptId = typeof arg === "string" ? arg : arg && arg.attemptId;
       var selfReport = arg && typeof arg === "object" ? arg.selfReport : undefined;
-      if (!readCode()) return reportUnknown(attemptId || undefined);
+      if (!readCode()) return Promise.resolve(false);
       return report(attemptId || lsGet("ss_attempt_id") || undefined, selfReport);
     },
     reportActivation: function (eventName) {

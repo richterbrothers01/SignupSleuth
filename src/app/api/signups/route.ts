@@ -135,7 +135,10 @@ export async function POST(request: NextRequest) {
       ? siteHost.trim().toLowerCase()
       : null;
 
-  const sourceValue: SignupSource = source === "field" ? "field" : "link";
+  // Only link-tracked signups exist (30 Dec 2026): any other source
+  // value is ignored and a missing code is rejected below.
+  void source;
+  const sourceValue: SignupSource = "link";
   // The snippet's per-attempt id: optional, unguessable, only ever used
   // to dedupe/retract this one row. Must be UUID-shaped; a bad value is
   // ignored (recorded as null), never stored.
@@ -145,32 +148,27 @@ export async function POST(request: NextRequest) {
       : null;
 
   try {
-    let linkCode: string | null = null;
-    if (typeof code === "string" && code.trim().length > 0) {
-      const store = getStore();
-      const link = await store.getLinkByCode(code.trim());
-      if (!link) {
-        return cors(
-          NextResponse.json(
-            { error: "No link exists with that code." },
-            { status: 400 }
-          )
-        );
-      }
-      linkCode = link.code;
-      // Per-code cap: one viral (or attacked) link cannot flood the
-      // table even from many IPs.
-      const perCode = checkRateLimit(`signups:code:${linkCode}`, 120, MINUTE);
-      if (!perCode.allowed) {
-        return cors(rateLimitResponse(perCode.retryAfterSeconds));
-      }
-    } else {
-      // Unknown-source bucket (NULL code): shown to nobody and the
-      // easiest to abuse, so it gets a much stricter per-IP cap.
-      const unknown = checkRateLimit(`signups:unknown:${ip}`, 5, MINUTE);
-      if (!unknown.allowed) {
-        return cors(rateLimitResponse(unknown.retryAfterSeconds));
-      }
+    if (typeof code !== "string" || code.trim().length === 0) {
+      return cors(
+        NextResponse.json(
+          { error: "A short link code is required. Signups without a link are not tracked." },
+          { status: 400 }
+        )
+      );
+    }
+    const link = await getStore().getLinkByCode(code.trim());
+    if (!link) {
+      return cors(
+        NextResponse.json(
+          { error: "No link exists with that code." },
+          { status: 400 }
+        )
+      );
+    }
+    const linkCode = link.code;
+    const perCode = checkRateLimit(`signups:code:${linkCode}`, 120, MINUTE);
+    if (!perCode.allowed) {
+      return cors(rateLimitResponse(perCode.retryAfterSeconds));
     }
 
     const store = getStore();

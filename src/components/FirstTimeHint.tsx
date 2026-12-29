@@ -28,6 +28,7 @@ import {
   type ReactNode,
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { createPortal } from "react-dom";
 import {
   activeHint,
   dequeueHint,
@@ -146,6 +147,8 @@ export default function FirstTimeHint({
   const reduceMotion = useReducedMotion();
   const [paused, setPaused] = useState(false);
   const touchStartY = useRef<number | null>(null);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   // Auto-dismiss, paused while the user is interacting with the card.
   useEffect(() => {
@@ -156,9 +159,13 @@ export default function FirstTimeHint({
 
   const slide = reduceMotion ? 0 : -16;
 
-  return (
+  if (!mounted) return null;
+  // Portal to <body>: a transformed ancestor (page transition) would
+  // otherwise make `fixed` anchor to that ancestor, dropping the
+  // banner toward the bottom of the page instead of the viewport top.
+  return createPortal(
     <div
-      className="pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4"
+      className="pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-center px-4"
       style={{ top: "calc(env(safe-area-inset-top) + 12px)" }}
       aria-live="polite"
     >
@@ -217,6 +224,7 @@ export default function FirstTimeHint({
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </div>,
+    document.body
   );
 }

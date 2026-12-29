@@ -243,10 +243,9 @@ All optional, all deterministic — no AI service involved.
 
 - **Angle/format tags**: pick them when creating a link; Insights ranks
   which hooks and shapes convert.
-- **Lag + unknown trend**: automatic. The snippet stores the first
-  click time and reports click→signup lag; a signup with no stored
-  code is reported as unknown with only your site's hostname, so the
-  unknown share is visible instead of hidden.
+- **Lag**: automatic. The snippet stores the first click time and
+  reports click→signup lag. Only signups through a short link are
+  tracked; logins and direct/unknown signups are never counted.
 - **Activation**: call `SignupSleuth.reportActivation("activated")`
   when a new user first does the core action. Posts then rank by
   activated users, not raw signups.

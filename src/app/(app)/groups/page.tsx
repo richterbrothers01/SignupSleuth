@@ -34,7 +34,6 @@ function GroupLinkRow({
   groups: GroupRecord[];
   onChanged: () => void;
 }) {
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [moveError, setMoveError] = useState("");
 
@@ -53,32 +52,6 @@ function GroupLinkRow({
           typeof data?.error === "string"
             ? data.error
             : "Could not move the link. Try again."
-        );
-        return;
-      }
-      onChanged();
-    } catch {
-      setMoveError("Could not reach the server. Check your connection and try again.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const deleteLink = async () => {
-    setMoveError("");
-    setBusy(true);
-    try {
-      const res = await fetch("/api/links", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: link.code }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        setMoveError(
-          typeof data?.error === "string"
-            ? data.error
-            : "Could not delete the link. Try again."
         );
         return;
       }
@@ -120,34 +93,6 @@ function GroupLinkRow({
           {shortUrlFor(link.code)}
         </span>
         <CopyButton text={shortUrlFor(link.code)} label="Copy link" />
-        {confirmDelete ? (
-          <span className="inline-flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={deleteLink}
-              className="inline-flex shrink-0 items-center rounded-md border border-red-500/50 bg-red-500/15 px-2.5 py-1.5 font-mono text-[11px] font-bold tracking-wide text-red-300 transition-all duration-200 hover:bg-red-500/25 active:scale-[0.97] disabled:opacity-40"
-            >
-              {busy ? "Deleting..." : "Confirm delete"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(false)}
-              className="inline-flex shrink-0 items-center rounded-md border border-white/10 bg-white/5 px-2.5 py-1.5 font-mono text-[11px] font-bold tracking-wide text-white/70 transition-all duration-200 hover:text-white active:scale-[0.97]"
-            >
-              Keep
-            </button>
-          </span>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setConfirmDelete(true)}
-            aria-label={`Delete link ${link.name || link.code}`}
-            className="inline-flex shrink-0 items-center rounded-md border border-white/10 bg-white/5 px-2.5 py-1.5 font-mono text-[11px] font-bold tracking-wide text-white/50 transition-all duration-200 hover:border-red-500/50 hover:text-red-300 active:scale-[0.97]"
-          >
-            Delete
-          </button>
-        )}
       </div>
       <p className="mt-1.5 truncate text-xs text-white/40 max-md:whitespace-nowrap" title={link.destination}>
         Goes to: {link.destination}

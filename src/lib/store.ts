@@ -209,7 +209,6 @@ export interface Store {
   createLink(input: CreateLinkInput, userId: string, limit?: number): Promise<LinkRecord>;
   listLinks(userId: string): Promise<LinkRecord[]>;
   getLinkByCode(code: string): Promise<LinkRecord | null>;
-  deleteLink(code: string, userId: string): Promise<boolean>;
   /** Move a link into a group, or back to Ungrouped (groupId null). */
   moveLink(
     code: string,
@@ -225,7 +224,7 @@ export interface Store {
   deleteGroup(id: string, userId: string): Promise<boolean>;
   recordClick(code: string): Promise<void>;
   recordSignup(
-    code: string | null,
+    code: string,
     source: SignupSource,
     attemptId?: string | null,
     extra?: SignupExtra
@@ -857,46 +856,6 @@ const neonStore: Store = {
   },
 
 
-  async deleteLink(code, userId) {
-    const sql = getSql();
-    if (!sql) return false;
-    // Ownership first: only delete when this exact user owns this exact
-    // code. A code owned by someone else returns false (the route
-    // answers 404), never revealing that the link exists.
-    let owned: unknown[];
-    try {
-      owned = await sql`
-        select id from links
-        where code = ${code} and user_id = ${userId}
-      `;
-    } catch {
-      return false;
-    }
-    if (owned.length === 0) return false;
-    // Delete the link's clicks and signups first, then the link itself,
-    // so deleting a link removes its history with it (as the privacy
-    // policy promises).
-    try {
-      await sql`delete from clicks where link_code = ${code}`;
-    } catch {
-      // Best effort, as before: the link delete below still runs.
-    }
-    try {
-      await sql`delete from signups where link_code = ${code}`;
-    } catch {
-      // Best effort, as before: the link delete below still runs.
-    }
-    try {
-      const rows = await sql`
-        delete from links
-        where code = ${code} and user_id = ${userId}
-        returning id
-      `;
-      return rows.length > 0;
-    } catch {
-      return false;
-    }
-  },
 
   async recordClick(code) {
     const sql = getSql();
@@ -909,6 +868,7 @@ const neonStore: Store = {
   },
 
   async recordSignup(code, source, attemptId, extra) {
+    if (!code || source !== "link") throw new Error("Only link-tracked signups are recorded.");
     const sql = getSql();
     if (!sql) throw new Error("Neon is not configured.");
     const migrated = await ensureSchema(sql);
@@ -1019,33 +979,16 @@ const neonStore: Store = {
     `) as { code: string }[];
     const codes = linkRows.map((r) => r.code);
     if (codes.length === 0) return [];
-    const migrated = await ensureSchema(sql);
-    const hosts = migrated ? await solelyOwnedHosts(sql, userId) : [];
-    // Known signups by code + unknown signups on solely-owned hosts.
-    if (!migrated) {
-      const rows = page
-        ? ((await sql`
-            select * from signups where link_code = any(${codes})
-            order by created_at desc limit ${page.limit} offset ${page.offset}
-          `) as SignupRow[])
-        : ((await sql`
-            select * from signups where link_code = any(${codes})
-            order by created_at desc
-          `) as SignupRow[]);
-      return rows.map(toSignupRecord);
-    }
     const rows = page
       ? ((await sql`
           select * from signups
-          where link_code = any(${codes})
-             or (link_code is null and site_host = any(${hosts}))
+          where link_code = any(${codes}) and source = 'link'
           order by created_at desc
           limit ${page.limit} offset ${page.offset}
         `) as SignupRow[])
       : ((await sql`
           select * from signups
-          where link_code = any(${codes})
-             or (link_code is null and site_host = any(${hosts}))
+          where link_code = any(${codes}) and source = 'link'
           order by created_at desc
         `) as SignupRow[]);
     return rows.map(toSignupRecord);
@@ -1054,18 +997,11 @@ const neonStore: Store = {
   async countSignups(userId) {
     const sql = getSql();
     if (!sql) return 0;
-    const migrated = await ensureSchema(sql);
-    const hosts = migrated ? await solelyOwnedHosts(sql, userId) : [];
-    const rows = migrated
-      ? ((await sql`
+    const rows = (await sql`
       select count(*)::int as n from signups
-      where link_code in (select code from links where user_id = ${userId})
-         or (link_code is null and site_host = any(${hosts}))
-    `) as { n: number }[])
-      : ((await sql`
-      select count(*)::int as n from signups
-      where link_code in (select code from links where user_id = ${userId})
-    `) as { n: number }[]);
+      where source = 'link'
+        and link_code in (select code from links where user_id = ${userId})
+    `) as { n: number }[];
     return rows[0]?.n ?? 0;
   },
 
@@ -1587,14 +1523,6 @@ const memoryStore: Store = {
   },
 
 
-  async deleteLink(code, userId) {
-    const state = getMemoryUser(userId);
-    const index = state.links.findIndex((l) => l.code === code);
-    if (index === -1) return false;
-    state.links.splice(index, 1);
-    state.signups = state.signups.filter((s) => s.link_code !== code);
-    return true;
-  },
 
   async recordClick(code) {
     const found = findMemoryLink(code);
@@ -1602,6 +1530,7 @@ const memoryStore: Store = {
   },
 
   async recordSignup(code, source, attemptId, extra) {
+    if (!code || source !== "link") throw new Error("Only link-tracked signups are recorded.");
     // Dedupe by attemptId, mirroring the Neon unique index: a retried
     // report returns the original row instead of recording twice.
     if (attemptId) {
@@ -1611,10 +1540,6 @@ const memoryStore: Store = {
         );
         if (existing) return existing;
       }
-      const existingUnknown = memoryUnknownSignups.find(
-        (s) => s.attempt_id !== null && timingSafeEqualStr(s.attempt_id, attemptId)
-      );
-      if (existingUnknown) return existingUnknown;
     }
     const record: SignupRecord = {
       id: randomId(),
@@ -1626,11 +1551,6 @@ const memoryStore: Store = {
       site_host: extra?.siteHost ?? null,
       created_at: new Date().toISOString(),
     };
-    if (code === null) {
-      // Unknown signup: recorded, never listed to anyone.
-      memoryUnknownSignups.unshift(record);
-      return record;
-    }
     const found = findMemoryLink(code);
     if (found) {
       getMemoryUser(found.userId).signups.unshift(record);
@@ -1669,26 +1589,9 @@ const memoryStore: Store = {
 
   async listSignups(userId, page) {
     const state = getMemoryUser(userId);
-    const owners = new Map<string, Set<string>>();
-    for (const [uid, st] of memoryUsers) {
-      for (const l of st.links) {
-        const host = hostOf(l.destination);
-        if (!host) continue;
-        if (!owners.has(host)) owners.set(host, new Set());
-        owners.get(host)!.add(uid);
-      }
-    }
-    const myHosts = new Set(
-      [...owners.entries()]
-        .filter(([, users]) => users.size === 1 && users.has(userId))
-        .map(([host]) => host)
-    );
-    const unknown = memoryUnknownSignups.filter(
-      (s) => s.site_host !== null && myHosts.has(s.site_host)
-    );
-    const sorted = [...state.signups, ...unknown].sort((a, b) =>
-      b.created_at.localeCompare(a.created_at)
-    );
+    const sorted = state.signups
+      .filter((s) => s.link_code !== null && s.source === "link")
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
     return page ? sorted.slice(page.offset, page.offset + page.limit) : sorted;
   },
 

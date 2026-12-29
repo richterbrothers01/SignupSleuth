@@ -188,7 +188,7 @@ export default function DashboardPage() {
           <CreateLinkCard linksUsed={links.length} onCreated={handleCreated} />
         </div>
         <div id="your-links" className={cn("scroll-mt-24", !linksView && "max-md:hidden")}>
-          <LinksTable links={links} signups={signups} onDeleted={refresh} />
+          <LinksTable links={links} signups={signups} />
         </div>
         <div className={cn(linksView && "max-md:hidden")}><ConnectSiteCard /></div>
         {/* Desktop keeps signups on the dashboard; phone reads them in Analytics. */}

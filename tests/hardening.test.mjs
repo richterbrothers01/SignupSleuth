@@ -643,7 +643,7 @@ test("insights: competitor changes diff", () => {
   assert.deepEqual(insights.competitorChanges(next, next), ["No change since last check."]);
 });
 
-test("store insights: tags, lag, unknown host scoping, activation, bio, health", async () => {
+test("store insights: tags, lag, link-only signups, activation, bio, health", async () => {
   delete process.env.DATABASE_URL;
   const store = getStore();
   const user = "insights-user-" + Math.random();
@@ -656,15 +656,12 @@ test("store insights: tags, lag, unknown host scoping, activation, bio, health",
   await store.recordSignup(link.code, "link", crypto.randomUUID(), {
     lagMs: 120_000, selfReport: "Google", siteHost: "solely-owned.example.com",
   });
-  await store.recordSignup(null, "link", crypto.randomUUID(), {
-    siteHost: "solely-owned.example.com",
-  });
+  // Only link-tracked signups: no code / non-link source rejected.
+  await assert.rejects(() => store.recordSignup(null, "link", crypto.randomUUID(), {}));
+  await assert.rejects(() => store.recordSignup(link.code, "field", crypto.randomUUID(), {}));
   const signups = await store.listSignups(user);
   assert.ok(signups.some((s) => s.lag_ms === 120_000 && s.self_report === "Google"));
-  assert.ok(signups.some((s) => s.link_code === null), "unknown on solely-owned host visible");
-  // Another user must not see that unknown signup.
-  const other = await store.listSignups("insights-other-" + Math.random());
-  assert.ok(!other.some((s) => s.site_host === "solely-owned.example.com"));
+  assert.ok(signups.every((s) => s.link_code !== null && s.source === "link"));
   const attempt = crypto.randomUUID();
   await store.recordActivation(link.code, "activated", attempt);
   await store.recordActivation(link.code, "activated", attempt);
@@ -682,10 +679,13 @@ test("store insights: tags, lag, unknown host scoping, activation, bio, health",
   assert.equal((await store.listCompetitorSnapshots(user)).length, 1);
 });
 
-test("snippet: lag, unknown, activation, self-report, still no input values", () => {
+test("snippet: lag, link-only, login never arms, activation, self-report, no input values", () => {
   const src = readFileSync(new URL("../public/snippet.js", import.meta.url), "utf8");
   assert.match(src, /ss_ref_at/);
-  assert.match(src, /reportUnknown/);
+  assert.doesNotMatch(src, /reportUnknown|ss_unknown_reported/);
+  assert.match(src, /if \(!code \|\| reported\) return null;/, "no link code, never arm");
+  assert.match(src, /LOGIN_PATH\.test\(path\)\) return "login"/, "login page hard-classified login");
+  assert.match(src, /sign\[-_\]\?ins\?/, "sign-in endpoints excluded");
   assert.match(src, /reportActivation/);
   assert.match(src, /selfReport/);
   assert.match(src, /siteHost/);
@@ -747,4 +747,23 @@ test("oauth onboarding: password continue needs all three perfect", () => {
   assert.equal(passwordSlideReady({ rulesValid: false, confirmMatches: true, notRobot: true }), false);
   assert.equal(passwordSlideReady({ rulesValid: true, confirmMatches: false, notRobot: true }), false);
   assert.equal(passwordSlideReady({ rulesValid: true, confirmMatches: true, notRobot: false }), false);
+});
+
+test("link deletion disabled and first-link hint gates", () => {
+  const linksApi = readFileSync(new URL("../src/app/api/links/route.ts", import.meta.url), "utf8");
+  assert.match(linksApi, /Short links cannot be deleted/);
+  assert.match(linksApi, /status: 405/);
+  for (const rel of ["../src/components/dashboard/LinksTable.tsx", "../src/app/(app)/groups/page.tsx"]) {
+    const src = readFileSync(new URL(rel, import.meta.url), "utf8");
+    assert.doesNotMatch(src, /Confirm delete(?! group)/, rel);
+    assert.doesNotMatch(src, /method: "DELETE"[\s\S]{0,120}code: link\.code/, rel);
+  }
+  const create = readFileSync(new URL("../src/components/dashboard/CreateLinkCard.tsx", import.meta.url), "utf8");
+  assert.match(create, /created !== null && createdWasFirst/);
+  assert.match(create, /linksUsed === 0/);
+  const hint = readFileSync(new URL("../src/components/FirstTimeHint.tsx", import.meta.url), "utf8");
+  assert.match(hint, /createPortal/);
+  assert.match(hint, /document\.body/);
+  const signupsApi = readFileSync(new URL("../src/app/api/signups/route.ts", import.meta.url), "utf8");
+  assert.match(signupsApi, /A short link code is required/);
 });
