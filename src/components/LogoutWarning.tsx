@@ -43,11 +43,14 @@ export default function LogoutWarning() {
 
   const confirm = async () => {
     setBusy(true);
+    // Dismiss first: Clerk sign-out navigates client-side and this
+    // toast lives in the root layout, so leaving it open kept it
+    // floating over the landing page after logout.
+    setOpen(false);
     try {
       await signOut({ redirectUrl: "/" });
     } catch {
       setBusy(false);
-      setOpen(false);
     }
   };
 
@@ -62,12 +65,12 @@ export default function LogoutWarning() {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 16, scale: 0.96 }}
           transition={{ type: "spring", stiffness: 420, damping: 26, mass: 0.8 }}
-          className="fixed right-4 bottom-4 left-4 z-[100] mx-auto w-auto max-w-sm rounded-2xl border border-amber-500/40 bg-[#17150f] p-4 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.9)] sm:right-6 sm:bottom-6 sm:left-auto sm:mx-0 sm:w-80"
+          className="fixed right-4 bottom-4 left-4 z-[100] mx-auto w-auto max-w-sm rounded-2xl border border-primary/40 bg-[#101510] p-4 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.9)] sm:right-6 sm:bottom-6 sm:left-auto sm:mx-0 sm:w-80"
         >
           <div className="flex items-start gap-3">
             <span
               aria-hidden="true"
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-amber-500/40 bg-amber-500/15 text-base font-black text-amber-300"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-primary/40 bg-primary/15 text-base font-black text-primary"
             >
               !
             </span>
@@ -104,7 +107,7 @@ export default function LogoutWarning() {
               type="button"
               disabled={busy}
               onClick={confirm}
-              className="flex-1 rounded-lg bg-amber-400 px-4 py-2.5 font-mono text-[11px] font-bold tracking-widest text-[#101010] uppercase transition-all duration-150 hover:bg-amber-300 active:scale-[0.97] disabled:opacity-40"
+              className="flex-1 rounded-lg bg-primary px-4 py-2.5 font-mono text-[11px] font-bold tracking-widest text-[#101010] uppercase transition-all duration-150 hover:brightness-110 active:scale-[0.97] disabled:opacity-40"
             >
               {busy ? "Logging out..." : "Log out"}
             </button>

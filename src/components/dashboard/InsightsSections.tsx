@@ -67,7 +67,7 @@ interface Bundle {
   snapshots: Snapshot[];
   health: Health[];
   settings: { alertWebhookUrl: string; weeklyReport: boolean };
-  report: { markdown: string; signups: number };
+  report: { markdown: string; signups: number; activations: number };
   emailConfigured: boolean;
   demo: boolean;
 }
@@ -691,7 +691,7 @@ export default function InsightsSections() {
 
         <Section
           title="Link health"
-          sub="Probes each destination (bot-blocks count as unknown, never a false alarm). Alerts fire on a fresh down transition if a webhook is set."
+          sub="Probes each destination when you press Check now (bot-blocks count as unknown, never a false alarm). A webhook alert fires then on a fresh down transition. No background monitoring runs yet."
           delay={0.38}
           action={
             <motion.button
@@ -933,7 +933,7 @@ export function WeeklyReportPaper() {
       `You got ${data.report.signups} signup${data.report.signups === 1 ? "" : "s"} this week.`,
       top ? `Your best post was “${top.name || top.code}” — it brought ${topCount}.` : "No post brought a signup yet this week. Share a link and watch this page.",
       unknown > 0 ? `${unknown} signup${unknown === 1 ? "" : "s"} arrived with no post behind ${unknown === 1 ? "it" : "them"}, so we honestly call ${unknown === 1 ? "it" : "them"} unknown.` : "Every signup this week was traced to its post. Nothing hidden.",
-      `${data.activations.length} ${data.activations.length === 1 ? "person" : "people"} actually activated, not just signed up.`,
+      `${data.report.activations} ${data.report.activations === 1 ? "person" : "people"} actually activated this week, not just signed up.`,
       dead > 0 ? `${dead} link${dead === 1 ? "" : "s"} brought nothing this week. Post differently, or let ${dead === 1 ? "it" : "them"} rest.` : "Every link pulled its weight this week.",
     ];
   }, [data]);
@@ -943,7 +943,7 @@ export function WeeklyReportPaper() {
     try {
       const res = await fetch("/api/insights", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "sendReportWebhook" }) });
       const body = await res.json().catch(() => ({}));
-      setNotice(res.ok && body.sent ? "Report sent to your webhook." : "Webhook did not accept the report. Check the URL below.");
+      setNotice(res.ok && body.sent ? "Report sent to your webhook." : typeof body?.error === "string" ? body.error : "Webhook did not accept the report. Save a valid webhook URL below first.");
     } catch { setNotice("Could not reach the server."); } finally { setBusy(""); }
   };
   const saveSettings = async () => {
@@ -1020,21 +1020,12 @@ export function WeeklyReportPaper() {
         </motion.button>
       </div>
       <p className="mt-3 text-xs leading-relaxed text-white/40">
-        {data?.emailConfigured
-          ? "Email is configured; the scheduled sweep sends this when the weekly report is on."
-          : "Email needs a Resend key on the server — until then, copy it or send it to your webhook. Nothing pretends an email went out."}
+        Copy it or send it to your webhook. Scheduled email is not active yet, so nothing pretends an email went out.
       </p>
       <div className="mt-4 space-y-3 border-t border-white/10 pt-4">
         <label className="block">
           <span className="font-mono text-[10px] font-bold tracking-widest text-white/40 uppercase">Alert webhook URL (https)</span>
           <input value={webhook} onChange={(e) => setWebhook(e.target.value)} placeholder="https://hooks.example.com/…" className={`${INPUT} mt-1.5`} />
-        </label>
-        <label className="flex cursor-pointer items-center justify-between gap-3">
-          <span className="text-sm text-white/70">Weekly report in the scheduled sweep</span>
-          <button type="button" role="switch" aria-checked={weekly} onClick={() => setWeekly(!weekly)}
-            className={`relative h-7 w-12 shrink-0 rounded-full transition-colors duration-200 ${weekly ? "bg-primary" : "bg-white/15"}`}>
-            <motion.span layout transition={SPRING} className={`absolute top-1 h-5 w-5 rounded-full bg-[#101010] ${weekly ? "right-1" : "left-1 bg-white/70"}`} />
-          </button>
         </label>
         <motion.button type="button" whileTap={{ scale: 0.97 }} disabled={busy === "settings"} onClick={saveSettings} className={BTN}>
           Save alert settings

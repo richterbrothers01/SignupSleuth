@@ -594,11 +594,11 @@ html[data-theme="light"] .stroke-white\/30 {
   stroke: rgba(16, 22, 12, 0.45);
 }
 
-/* Logout warning toast: dark amber panel becomes light amber in light mode,
-   so its flipped dark text reads. */
-html[data-theme="light"] .bg-\[\#17150f\] {
-  background-color: #f7ead0;
-  background-image: linear-gradient(145deg, #fdf6e3 0%, #f7ead0 100%);
+/* Logout warning toast: dark green-black panel becomes light green
+   in light mode, so its flipped dark text reads. */
+html[data-theme="light"] .bg-\[\#101510\] {
+  background-color: #eef7dc;
+  background-image: linear-gradient(145deg, #f7fde9 0%, #eef7dc 100%);
 }
 
 /* The Connect-your-site code block stays a dark editor in both themes

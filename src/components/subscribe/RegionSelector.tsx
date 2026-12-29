@@ -12,6 +12,12 @@ const MORE_COUNTRIES_NOTE =
 
 function FlagImg({ region }: { region: Region }) {
   const [src, setSrc] = useState(region.flag);
+  // Region can change while this component stays mounted (trigger
+  // reuses the same FlagImg) — without syncing, picking India kept
+  // showing the previous US flag next to the India label.
+  useEffect(() => {
+    setSrc(region.flag);
+  }, [region.flag]);
   return (
     <img
       src={src}
