@@ -1,17 +1,23 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { useUser } from "@clerk/nextjs";
+import { useUser, useReverification } from "@clerk/nextjs";
+import { isReverificationCancelledError } from "@clerk/nextjs/errors";
 import { requestLogout } from "@/components/LogoutWarning";
 import SettingsCard from "@/components/dashboard/SettingsCard";
 import { usePageReady } from "@/components/dashboard/page-ready";
 import { isClerkConfigured, clerkErrorMessage } from "@/lib/clerk";
 
 function SettingsContent() {
-  const router = useRouter();
   const { user, isLoaded } = useUser();
+  // Clerk requires fresh verification before deleting an account when
+  // the session is old. Wrapping user.delete() makes Clerk show its
+  // verification modal and automatically retry the delete after the
+  // user verifies, instead of failing with "additional verification".
+  const deleteClerkUser = useReverification(() =>
+    user ? user.delete() : Promise.resolve(undefined)
+  );
   const [name, setName] = useState("");
   const [nameNote, setNameNote] = useState("");
   const [nameBusy, setNameBusy] = useState(false);
@@ -84,10 +90,21 @@ function SettingsContent() {
         return;
       }
       dataDeleted = true;
-      await user.delete();
-      router.push("/");
+      await deleteClerkUser();
+      // Hard navigation to the landing page. A soft router.push("/")
+      // keeps stale signed-in state alive, the proxy then bounces "/"
+      // to /dashboard, and the dashboard errors because the account
+      // and its data are gone. ?home=1 also stops that bounce if a
+      // session cookie lingers for a moment.
+      window.location.assign("/?home=1");
     } catch (err) {
       setDeleteStep("confirm");
+      if (isReverificationCancelledError(err)) {
+        setDeleteError(
+          "Verification was cancelled, so your sign-in still exists. Your links and signups are already deleted. Tap delete again and finish the verification to remove your account for good."
+        );
+        return;
+      }
       setDeleteError(
         dataDeleted
           ? `${clerkErrorMessage(err)} Your links and signups are deleted, but your sign-in still exists. Try again to finish deleting your account.`
