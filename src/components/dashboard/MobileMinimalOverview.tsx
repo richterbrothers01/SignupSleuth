@@ -21,7 +21,7 @@ export default function MobileMinimalOverview({
   linksCount,
   linksLimit,
   series,
-  seriesTitle = "Signups",
+  seriesTitle = "Signup activity",
   seriesCaption,
 }: {
   signupsTraced: number;
@@ -33,44 +33,43 @@ export default function MobileMinimalOverview({
   seriesTitle?: string;
   seriesCaption?: string;
 }) {
+  void linksCount; void linksLimit;
   const cards = [
-    { label: "Signups traced", value: String(signupsTraced) },
+    { label: "Signups", value: String(signupsTraced) },
     { label: "Clicks", value: String(clicks) },
     { label: "Conversion rate", value: conversion },
-    {
-      label: "Your links",
-      value: linksLimit ? `${linksCount} of ${linksLimit}` : String(linksCount),
-    },
   ];
   const max = Math.max(1, ...series.map((p) => p.value));
   // Keep the graph readable: at most the last 14 buckets on phone.
   const points = series.slice(-14);
 
   return (
-    <section className="ss-minimal mb-4 md:hidden" aria-label="Overview">
-      <div className="grid grid-cols-2 gap-3">
-        {cards.map((card, i) => (
-          <motion.div
-            key={card.label}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, delay: i * 0.05, ease: EASE }}
-            className="ss-minimal-card rounded-[20px] p-4"
-          >
-            <p className="ss-minimal-muted text-[13px]">{card.label}</p>
-            <p className="mt-1.5 truncate text-[26px] leading-none font-bold tracking-tight tabular-nums">
-              {card.value}
-            </p>
-          </motion.div>
-        ))}
-      </div>
-
+    <section className="ss-minimal mb-4 md:hidden" aria-label="Signup activity">
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, delay: 0.2, ease: EASE }}
-        className="ss-minimal-card mt-3 rounded-[20px] p-4"
+        transition={{ duration: 0.35, ease: EASE }}
+        className="ss-minimal-card rounded-[20px] p-4"
       >
+        <div className="grid grid-cols-3 gap-2.5">
+          {cards.map((card, i) => (
+            <motion.div
+              key={card.label}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, delay: i * 0.05, ease: EASE }}
+              className="rounded-2xl bg-black p-3 text-white"
+              style={{ backgroundColor: "#000000", backgroundImage: "none", color: "#ffffff" }}
+            >
+              <p className="truncate text-[11px] text-white/55">{card.label}</p>
+              <p className="mt-1 truncate text-[22px] leading-none font-bold tracking-tight tabular-nums">{card.value}</p>
+              <svg viewBox="0 0 64 18" className="mt-2 h-[18px] w-full" aria-hidden="true" preserveAspectRatio="none">
+                <motion.path d="M2,14 L14,9 L26,12 L38,5 L50,8 L62,3" fill="none" className="ss-minimal-line" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.7, delay: 0.15 + i * 0.05, ease: EASE }} />
+              </svg>
+            </motion.div>
+          ))}
+        </div>
+        <div className="mt-4">
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="text-[15px] font-bold tracking-tight">{seriesTitle}</h2>
           {seriesCaption && (
@@ -147,6 +146,7 @@ export default function MobileMinimalOverview({
             </div>
           </>
         )}
+        </div>
       </motion.div>
     </section>
   );
