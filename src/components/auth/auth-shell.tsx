@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion, type Variants } from "motion/react";
 import LogoMark from "@/components/landing/logo";
 import ThemeToggle from "@/components/theme-toggle";
@@ -165,6 +166,7 @@ export default function AuthShell({
   children: React.ReactNode;
 }) {
   const mosaicUrl = useMosaicUrl();
+  const router = useRouter();
 
   return (
     <div className="ss-auth-root flex min-h-screen w-full flex-col bg-[#101010] font-sans text-white antialiased lg:flex-row">
@@ -182,6 +184,22 @@ export default function AuthShell({
         }}
       >
         <span className="absolute inset-0 bg-black/45" />
+        {/* Back button on every phone auth screen (login + signup,
+            all steps share this shell). Falls back home with no history. */}
+        <button
+          type="button"
+          aria-label="Go back"
+          onClick={() => {
+            if (window.history.length > 1) router.back();
+            else router.push("/");
+          }}
+          className="ss-auth-back relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/25 bg-black/25 text-white backdrop-blur-sm transition-transform active:scale-95"
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M19 12H5" />
+            <path d="m12 19-7-7 7-7" />
+          </svg>
+        </button>
         <Link href="/" aria-label="SignupSleuth home" className="ss-auth-logo relative z-10 flex items-center gap-3">
           <LogoMark className="h-8 w-8" />
         </Link>

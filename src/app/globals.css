@@ -767,13 +767,16 @@ html[data-theme="light"] .ss-tidy-search-icon { fill: rgba(36, 48, 28, 0.6); }
 }
 @media (max-width: 767px) {
   .ss-auth-root {
-    background: linear-gradient(135deg, #0a0f0a 0%, #12211a 45%, #1d3a24 75%, #87b027 130%);
+    /* Same PC gradient, bright end pulled inside the visible area so
+       the vivid part actually shows on phone like it does on PC. */
+    background: linear-gradient(150deg, #0a0f0a 0%, #12211a 32%, #1d3a24 55%, #4a7c1e 82%, #87b027 100%);
   }
   .ss-auth-top {
     height: auto; flex-direction: column; align-items: flex-start;
-    gap: 0; padding: 20px 24px 56px; background-image: none !important;
+    gap: 0; padding: 20px 24px 76px; background-image: none !important;
     overflow: visible;
   }
+  .ss-auth-back { margin-bottom: 6px; }
   .ss-auth-top > .absolute { display: none; }
   .ss-auth-hero { display: block; margin-top: 28px; overflow: hidden; }
   .ss-auth-hero-title {
@@ -851,4 +854,8 @@ html[data-theme="light"] .ss-tidy-search-icon { fill: rgba(36, 48, 28, 0.6); }
   html[data-theme="light"] .ss-minimal-track { background: rgba(35, 48, 28, 0.08); }
   .ss-minimal-bar { background: #84cc16; }
   html[data-theme="light"] .ss-minimal-bar { background: #65a30d; }
+}
+/* Auth back button: phone only, PC/tablet auth unchanged. */
+@media (min-width: 768px) {
+  .ss-auth-back { display: none; }
 }
