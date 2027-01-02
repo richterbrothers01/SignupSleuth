@@ -19,7 +19,7 @@ const jetbrainsMono = JetBrains_Mono({
 const SITE_URL = "https://signupsleuth.vercel.app";
 const SITE_TITLE = "SignupSleuth | Know which post brought each signup";
 const SITE_DESCRIPTION =
-  "SignupSleuth gives every post its own link and shows you a plain list of which post brought each signup. No dashboard, no setup, no guessing.";
+  "SignupSleuth gives every post its own link and shows you a plain list of which post brought each signup. Create a link, add one script, verify a test signup.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

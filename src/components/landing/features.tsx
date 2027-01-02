@@ -134,7 +134,7 @@ export default function Features() {
             className="lg:col-span-2"
             icon={CodeIcon}
             title="One link per post"
-            description="Every post gets its own tracked link. No script, no Stripe, no setup. Paste your destination, get a link, post it."
+            description="Create a tracked link, add one script to your site, verify a test signup. Then post the link."
             descriptionClassName="max-w-sm text-pretty"
           >
             <OpenSourceComponent />
@@ -157,12 +157,11 @@ export default function Features() {
             variants={itemVariants}
             className="lg:col-span-3"
             icon={PaintBoardIcon}
-            title="Catches the ones links miss"
+            title="Honest about what it cannot see"
             description={
               <>
-                The “where did you hear about us” field catches the people who
-                saw a reel and googled you later. The gap between the two is
-                the real insight.
+                Only signups that came through your links are counted. Nothing is
+                guessed, and logins never count as signups.
               </>
             }
             descriptionClassName="max-w-lg text-balance"

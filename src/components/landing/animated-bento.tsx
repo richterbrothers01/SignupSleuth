@@ -68,11 +68,11 @@ function SelectPostSource({
   onSelect: (channel: Channel) => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const link = `signupsleuth.com/r/${selected.slug}`;
+  const link = `Sample link: /r/${selected.slug}`;
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(`https://${link}`);
+      /* Preview only: never copy a sample link as if it were real. */
     } catch {
       // clipboard unavailable, link is still shown below
     }
@@ -111,11 +111,11 @@ function SelectPostSource({
           onClick={copy}
           className="shrink-0 bg-primary px-3 py-1.5 font-mono text-[10px] font-bold tracking-widest text-[#101010] uppercase transition-colors hover:bg-primary/90 active:scale-[0.97]"
         >
-          {copied ? "Copied" : "Copy"}
+          {copied ? "Sample only" : "Preview"}
         </button>
       </div>
       <p className="text-center font-mono text-[10px] tracking-widest text-white/40 uppercase">
-        One link per post. Paste it in the bio, the caption, the comment.
+        Sample data. Put your real link where it is clickable: bio, story sticker, DM.
       </p>
     </div>
   );
@@ -127,7 +127,7 @@ function CreateLinkButton({ slug }: { slug: string }) {
   const [phase, setPhase] = useState<"idle" | "creating" | "done">("idle");
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
   const copied = copiedSlug === slug;
-  const link = `signupsleuth.com/r/${slug}`;
+  const link = `Sample link: /r/${slug}`;
 
   const create = () => {
     if (phase !== "idle") return;
@@ -137,7 +137,7 @@ function CreateLinkButton({ slug }: { slug: string }) {
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(`https://${link}`);
+      /* Preview only: never copy a sample link as if it were real. */
     } catch {
       // clipboard unavailable
     }
@@ -212,13 +212,13 @@ function CreateLinkButton({ slug }: { slug: string }) {
             onClick={copy}
             className="border border-white/10 bg-black/60 px-4 py-2 font-mono text-xs text-white/80 hover:text-white"
           >
-            {copied ? "Copied to clipboard" : link}
+            {copied ? "Sample only, not a real link" : link}
           </motion.button>
         )}
       </AnimatePresence>
 
       <p className="font-mono text-[10px] tracking-widest text-white/40 uppercase">
-        {phase === "done" ? "Post it anywhere." : "Takes about one second."}
+        {phase === "done" ? "Sample only. Sign up to create a real link." : "Preview only."}
       </p>
     </div>
   );
@@ -227,7 +227,7 @@ function CreateLinkButton({ slug }: { slug: string }) {
 /* ---------- Widget 3: signup dial ---------- */
 
 function SignupDial() {
-  const [value, setValue] = useState(18);
+  const [value, setValue] = useState(15);
   const max = 50;
   const radius = 80;
   const circumference = 2 * Math.PI * radius;
@@ -262,7 +262,7 @@ function SignupDial() {
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span className="font-mono text-5xl font-bold tabular-nums">{value}</span>
           <span className="mt-1 font-mono text-[10px] tracking-widest text-white/40 uppercase">
-            Signups this week
+            Signups this week (sample)
           </span>
         </div>
       </div>
@@ -273,7 +273,7 @@ function SignupDial() {
         value={value}
         onChange={(e) => setValue(Number(e.target.value))}
         className="w-48 accent-[#a3ff12]"
-        aria-label="Signups this week"
+        aria-label="Signups this week (sample)"
       />
       <p className="font-mono text-[10px] tracking-widest text-white/40 uppercase">
         Drag it. That is the whole dashboard.
@@ -403,7 +403,7 @@ export default function AnimatedBento() {
             className="inline-flex items-center text-xs font-bold text-primary mb-8 tracking-widest uppercase"
           >
             <span className="mr-3 opacity-70">{"//"}</span>
-            LIVE DEMO
+            INTERACTIVE PREVIEW
           </motion.div>
           <motion.div variants={itemVariants}>
             <Heading as="h2" variant="big" className="text-balance text-foreground font-sans">
@@ -414,8 +414,8 @@ export default function AnimatedBento() {
             variants={itemVariants}
             className="mt-6 text-sm text-white/50 text-pretty max-w-2xl font-mono uppercase tracking-widest"
           >
-            Every piece below is live. Pick a post, make a link, watch the
-            number move.
+            Interactive preview with sample data. Pick a post and see how a
+            tracked link would look.
           </motion.p>
         </motion.div>
 
@@ -476,7 +476,7 @@ export default function AnimatedBento() {
 
               <div className="relative z-10 flex flex-col items-center text-center">
                 <div className="text-5xl lg:text-6xl font-bold text-foreground tracking-tighter tabular-nums mb-3 font-mono">
-                  50+
+                  64
                 </div>
                 <div className="text-primary font-bold tracking-widest uppercase text-xs">
                   Indie Hackers picks

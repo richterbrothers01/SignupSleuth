@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 const statsData = [
   {
     id: 1,
-    value: "50",
+    value: "64",
     label: "Indie Hackers picks",
     icon: <CubeIcon className="text-primary h-6 w-6" />,
   },
@@ -167,7 +167,7 @@ export default function Stats() {
             className="text-primary mb-8 inline-flex items-center text-xs font-bold tracking-widest uppercase"
           >
             <span className="mr-3 opacity-70">{"//"}</span>
-            PROOF, NOT PROMISES
+            WHY IT EXISTS
           </motion.div>
           <motion.div variants={itemVariants}>
             <Heading
@@ -183,7 +183,7 @@ export default function Stats() {
             variants={itemVariants}
             className="mt-6 max-w-2xl font-mono text-sm tracking-widest text-pretty text-white/50 uppercase"
           >
-            50 people on Indie Hackers picked the tracker over the other two
+            64 people on Indie Hackers picked the tracker over the other two
             ideas. It started with 24 reels and zero signups anyone could
             trace.
           </motion.p>

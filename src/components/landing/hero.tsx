@@ -53,7 +53,7 @@ function DashboardMockup() {
           <div className="h-2 w-2 bg-primary/80" />
         </div>
         <div className="mx-auto w-full max-w-[280px] border border-white/10 px-3 py-1 text-center font-mono text-[10px] tracking-widest text-white/50 uppercase truncate">
-          app.signupsleuth.com
+          Sample data
         </div>
         <div className="w-6" />
       </div>
@@ -66,7 +66,7 @@ function DashboardMockup() {
               This week
             </div>
             <div className="mt-1 font-mono text-3xl font-bold tabular-nums md:text-4xl">
-              18 <span className="text-lg text-white/50">signups</span>
+              15 <span className="text-lg text-white/50">signups</span>
             </div>
           </div>
           <div className="text-right">
@@ -107,8 +107,7 @@ function DashboardMockup() {
         </div>
 
         <div className="mt-5 border-t border-white/5 pt-4 font-mono text-[10px] tracking-widest text-white/40 uppercase">
-          3 signups came from the “where did you hear about us” field. Links
-          missed them.
+          Sample data. Only signups through your links are counted.
         </div>
       </div>
     </div>
@@ -283,8 +282,8 @@ export default function Hero() {
           <motion.div variants={itemVariants}>
             <SubHeading variant="big" className="mb-12 max-w-2xl text-pretty">
               SignupSleuth gives every post its own link and shows you a plain
-              list of which post brought each signup. No setup, no analytics
-              suite, no guessing.
+              list of which post brought each signup. Create a link, add one
+              script, verify a test signup.
             </SubHeading>
           </motion.div>
 
@@ -330,7 +329,7 @@ export default function Hero() {
                 },
               }}
             >
-              {["50 picks on Indie Hackers", "1 link per post", "$9/mo flat"].map(
+              {["64 picks on Indie Hackers", "1 link per post", "$9/mo flat"].map(
                 (stat) => (
                   <motion.div
                     key={stat}

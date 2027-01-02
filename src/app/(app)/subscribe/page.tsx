@@ -18,8 +18,8 @@ const FREE_FEATURES = [
   `${FREE_LINK_LIMIT} short links, free forever`,
   "Signups grouped by post",
   "Clicks per link",
-  "Unknown signups stay visible",
-  "One link per post, no install",
+  "Link-source signups only",
+  "One link per post, one script to install",
 ];
 
 const PRO_FEATURES = [

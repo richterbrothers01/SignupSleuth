@@ -16,7 +16,7 @@ const SECTIONS: { heading: string; body: string[] }[] = [
       "Account email: the email address you sign up with, used to identify your account and to contact you about the service.",
       "Links: the destination URL, post name, and channel for every short link you create.",
       "Clicks: when a short link is clicked, we record the click, the link it belongs to, and the time. We do not record the name or identity of the person who clicked.",
-      "Signups: when someone signs up through your link, we record the signup, the link it came from, and the time. A signup recorded through the where did you hear about us field is stored with the answer you gave, and a signup with no traceable source is stored as Unknown, never hidden.",
+      "Signups: when someone signs up through your link, we record the signup, the link it came from, and the time. Only signups traced to one of your links are recorded; signups with no link source are not counted.",
       "Attribution cookie: when someone clicks a short link, we set a cookie called ss_ref on the redirect. It holds only the short link code, so a later signup can be traced back to the post that brought it.",
     ],
   },
@@ -41,7 +41,7 @@ const SECTIONS: { heading: string; body: string[] }[] = [
     heading: "Data retention and deletion",
     body: [
       "Links, clicks, and signups are kept while your account is active, so your dashboard keeps its history.",
-      "You can delete a link at any time, and its clicks and signups are deleted with it.",
+      "Short links cannot be deleted, so click and signup history stays intact while your account is active.",
       "You can ask us to delete your whole account and all of its data. Once deleted, it cannot be recovered. Backups may keep a copy for up to 30 days before it is removed.",
     ],
   },
@@ -72,7 +72,7 @@ async function PrivacyContent() {
           Privacy Policy
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-white/50">
-          Last updated: 27 November 2026. Short version: we collect what the
+          Last updated: 2 January 2027. Short version: we collect what the
           service needs to trace signups to posts, nothing more, and we never
           sell it.
         </p>
@@ -101,8 +101,8 @@ async function PrivacyContent() {
               SignupSleuth uses one cookie: ss_ref. It is set when someone
               clicks one of your short links, and it holds only the short
               link code. When that person signs up later, the cookie tells us
-              which post brought them, so the signup is traced instead of
-              showing up as Unknown.
+              which post brought them, so the signup can be traced to that
+              post.
             </p>
             <p className="mt-2 text-sm leading-relaxed text-white/70">
               The cookie lasts 30 days, works across the whole site, and is
@@ -110,7 +110,7 @@ async function PrivacyContent() {
               holds no name, no email, and no browsing history. If a visitor
               blocks or clears cookies, the link still works and the click
               still counts, but a later signup cannot be traced to the post
-              and is shown as Unknown.
+              and is not counted.
             </p>
             <p className="mt-2 text-sm leading-relaxed text-white/70">
               We do not use advertising cookies, and we do not use cookies to

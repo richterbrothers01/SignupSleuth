@@ -65,9 +65,8 @@ function BrowserMockup({
 const SIGNUP_ROWS = [
   { post: "Reel 14", channel: "Instagram", signups: 6, clicks: 84, source: "link" },
   { post: "Post 22", channel: "X", signups: 4, clicks: 61, source: "link" },
-  { post: "Reddit thread", channel: "Reddit", signups: 3, clicks: 47, source: "field" },
+  { post: "Reddit thread", channel: "Reddit", signups: 3, clicks: 47, source: "link" },
   { post: "Short 7", channel: "YouTube", signups: 2, clicks: 39, source: "link" },
-  { post: "Unknown", channel: "Instagram", signups: 3, clicks: 0, source: "field" },
 ];
 
 function DashboardMockup() {
@@ -76,7 +75,7 @@ function DashboardMockup() {
       {/* Top stats */}
       <div className="grid grid-cols-3 gap-px border-b border-white/10 bg-white/5">
         {[
-          { label: "Signups", value: "18" },
+          { label: "Signups (sample)", value: "15" },
           { label: "Clicks", value: "231" },
           { label: "Top post", value: "Reel 14" },
         ].map((stat) => (
@@ -136,8 +135,8 @@ function DashboardMockup() {
       {/* Footnote */}
       <div className="border-t border-white/10 px-4 py-3 md:px-6">
         <p className="font-mono text-[10px] leading-relaxed tracking-widest text-white/40 uppercase">
-          3 signups said “Instagram” in the field. The links never saw them.
-          Unknown stays visible, never hidden.
+          Sample data. Only signups that came through your links are
+          counted. Nothing is guessed.
         </p>
       </div>
     </div>
@@ -208,7 +207,7 @@ export default function TemplateBento() {
           viewport={{ once: true, margin: "-50px" }}
         >
           <TemplateCard variants={itemVariants}>
-            <BrowserMockup url="[ APP.SIGNUPSLEUTH.COM ]">
+            <BrowserMockup url="[ SAMPLE DATA ]">
               <DashboardMockup />
 
               <div className="mt-2 md:mt-4 relative z-10 w-full overflow-hidden">

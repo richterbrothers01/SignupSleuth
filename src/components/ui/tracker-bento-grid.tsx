@@ -347,8 +347,8 @@ export function Card2() {
       {/* Stats row with a 0.5rem slide offset margin to prevent slide-up overflow clipping */}
       <div className="flex gap-4 pt-[0.625rem] pr-[0.625rem] pb-0.5 pl-0.5">
         {[
-          { label: "Signups", value: "18", trend: "+6" },
-          { label: "Clicks", value: "342", trend: "+12%" },
+          { label: "Signups (sample)", value: "15", trend: "+6" },
+          { label: "Clicks (sample)", value: "231", trend: "+12%" },
         ].map((s, i) => {
           const isActive = i === activeIdx || hoveredIdx === i;
 
@@ -491,9 +491,9 @@ const STATUS_ICONS: Record<string, { icon: any; color: string; bg: string; gradi
 export function Card3() {
   const logs = [
     { post: "Reel 14", action: "New signup traced to Reel 14", status: "traced", t: "2m ago" },
-    { post: "Reel 9", action: "Signup googled later, field says Reel 9", status: "field", t: "9m ago" },
+    { post: "Reel 9", action: "New signup traced to Reel 9", status: "traced", t: "9m ago" },
     { post: "Post 22", action: "Click, no signup yet", status: "click", t: "14m ago" },
-    { post: "Reel 3", action: "Signup with no source, marked unknown", status: "unknown", t: "31m ago" },
+    { post: "Reel 3", action: "Click, no signup yet", status: "click", t: "31m ago" },
     { post: "Reel 19", action: "Waiting for its first click", status: "idle", t: "-" },
   ];
 
@@ -623,7 +623,7 @@ const NS_COLORS: Record<string, { bar: string; dot: string; badge: string; butto
 const SIGNUP_LOG = [
   { src: "reels", q: "Reel 14: new signup", t: "2m" },
   { src: "x", q: "Post 22: new signup", t: "9m" },
-  { src: "reels", q: "Reel 9, field says Reel 9", t: "14m" },
+  { src: "reels", q: "Reel 9: new signup", t: "14m" },
   { src: "reddit", q: "Thread: new signup", t: "31m" },
   { src: "youtube", q: "Short 7: new signup", t: "1h" },
   { src: "x", q: "Post 18, click, no signup", t: "2h" },
@@ -730,7 +730,7 @@ export function Card4() {
             />
             <div className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
           </div>
-          <span className="text-[8px] font-mono text-muted-foreground font-medium tracking-wide">Live attribution active</span>
+          <span className="text-[8px] font-mono text-muted-foreground font-medium tracking-wide">Sample data</span>
         </div>
       </div>
 
@@ -835,35 +835,35 @@ export function Card5() {
 const CARDS = [
   {
     title: "Post to Signup Flow",
-    description: "Watch a signup travel from the post that brought it, link by link, in real time.",
+    description: "Sample data. Watch how a signup travels from post to link to traced signup.",
     visual: <Card1 />,
     colSpan: "lg:col-span-1",
     height: "h-[300px]",
   },
   {
     title: "Signup Monitor",
-    description: "Signups and clicks per post, live, for this week.",
+    description: "Sample data. Signups and clicks per post for one week.",
     visual: <Card2 />,
     colSpan: "lg:col-span-1",
     height: "h-[300px]",
   },
   {
-    title: "Live Signup Feed",
-    description: "Every signup as it lands, with the post it came from.",
+    title: "Signup Feed",
+    description: "Sample data. Each traced signup with the post it came from.",
     visual: <Card3 />,
     colSpan: "lg:col-span-1",
     height: "h-[300px]",
   },
   {
     title: "Sources",
-    description: "Which channel and post each signup came from, plus the ones the field caught.",
+    description: "Sample data. Which channel and post each link-traced signup came from.",
     visual: <Card4 />,
     colSpan: "lg:col-span-2",
     height: "h-[300px]",
   },
   {
     title: "Top Posts",
-    description: "Your best posts ranked by signups, not views.",
+    description: "Sample data. Your best posts ranked by signups, not views.",
     visual: <Card5 />,
     colSpan: "lg:col-span-1",
     height: "h-[300px]",

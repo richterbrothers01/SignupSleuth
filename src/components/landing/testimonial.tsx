@@ -50,16 +50,6 @@ const platformConfig: Record<
 
 const testimonials: Testimonial[] = [
   {
-    id: 1,
-    content:
-      "One redirect link per post, a cookie, and a plain list of signups by link. Skip the dashboard.",
-    author: "Alex",
-    handle: "@alexwindle",
-    avatar: "https://ui-avatars.com/api/?name=Alex&background=a3ff12&color=101010&bold=true",
-    platform: "ih",
-    profileUrl: "https://www.indiehackers.com/post/SYbQxT79gTa6UH2enKDa",
-  },
-  {
     id: 2,
     content:
       "Stop matching competitors' features. Pick one outcome nobody else charges for.",
@@ -76,25 +66,6 @@ const testimonials: Testimonial[] = [
     author: "samwootton",
     handle: "@samwootton",
     avatar: "https://ui-avatars.com/api/?name=S&background=a3ff12&color=101010&bold=true",
-    platform: "ih",
-    profileUrl: "https://www.indiehackers.com/post/SYbQxT79gTa6UH2enKDa",
-  },
-  {
-    id: 4,
-    content: "Get a few real users before adding features.",
-    author: "Aminata Coulibaly",
-    handle: "@aminata",
-    avatar: "https://ui-avatars.com/api/?name=A&background=a3ff12&color=101010&bold=true",
-    platform: "ih",
-    profileUrl: "https://www.indiehackers.com/post/SYbQxT79gTa6UH2enKDa",
-  },
-  {
-    id: 5,
-    content:
-      "The line isn't too many competitors. It's free and native.",
-    author: "tamperaudit",
-    handle: "@tamperaudit",
-    avatar: "https://ui-avatars.com/api/?name=T&background=a3ff12&color=101010&bold=true",
     platform: "ih",
     profileUrl: "https://www.indiehackers.com/post/SYbQxT79gTa6UH2enKDa",
   },
@@ -242,7 +213,7 @@ export default function Testimonial() {
             variants={itemVariants}
             className="mt-6 max-w-2xl font-mono text-sm leading-relaxed tracking-widest text-pretty text-white/50 uppercase"
           >
-            Real words from the Indie Hackers thread where 50 people picked
+            Real words from the Indie Hackers thread where 64 people picked
             the tracker.
           </motion.p>
         </motion.div>

@@ -31,8 +31,8 @@ const PLANS: Plan[] = [
       "15 tracked links",
       "1 link per post",
       "Plain list of signups by post",
-      "Where did you hear about us field",
-      "Unknown signups stay visible",
+      "Link-source signups only",
+      "One script, verify a test signup",
     ],
   },
   {
@@ -130,8 +130,8 @@ export default function Pricing() {
             variants={itemVariants}
             className="mt-6 max-w-2xl text-sm tracking-widest text-white/50 uppercase"
           >
-            Fifteen links free. Unlimited links and unlimited signups for $9 a
-            month flat.
+            Fifteen links free. Pro is $9/mo in the US, ₹99/mo in India,
+            A$9/mo in Australia.
           </motion.p>
         </motion.div>
 
